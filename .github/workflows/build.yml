@@ -54,4 +54,4 @@ jobs:
         with:
           name: omniroute-build
           path: omniroute-build.tar.gz
-          retention-days: 7
+          retention-days: 1
