@@ -1,0 +1,130 @@
+name: Fork build
+
+# Fork build. On every push to a feat/nekosune-* branch it runs the Constants integration
+# tests, then builds the Docker image (Dockerfile target runner-base, linux/amd64) and
+# pushes it to the GitHub Container Registry of the account that owns the fork:
+#
+#   ghcr.io/<owner>/omniroute:<branch>        e.g. feat-nekosune-v3.8.56
+#   ghcr.io/<owner>/omniroute:sha-<short sha>
+#   ghcr.io/<owner>/omniroute:fork-latest
+#
+# Build settings match docker-publish.yml, which validated them on hosted 16 GB runners:
+# webpack (OMNIROUTE_USE_TURBOPACK=0) with a 12288 MB build heap. Every job is guarded to
+# out of the upstream repository, which publishes through docker-publish.yml instead.
+on:
+  push:
+    branches:
+      - "feat/nekosune-**"
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+  workflow_dispatch:
+    inputs:
+      push_image:
+        description: "Push the image to GHCR (off = build only)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Constants tests
+    if: github.repository != 'cheaper-inference/OmniRoute'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "24"
+          cache: npm
+
+      - uses: ./.github/actions/npm-ci-retry
+
+      - name: Run the Constants and affected OAuth tests
+        run: >-
+          node --import tsx/esm --test
+          tests/unit/constants-media-provider.test.ts
+          tests/unit/constants-oauth-provider.test.ts
+          tests/unit/constants-people-search.test.ts
+          tests/unit/oauth-providers-config.test.ts
+          tests/unit/characterization-oauth.test.ts
+          tests/unit/refresh-serializer.test.ts
+
+  docker:
+    name: Docker image (amd64)
+    needs: test
+    if: github.repository != 'cheaper-inference/OmniRoute'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Free disk space for the build
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Compute image tags
+        id: tags
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          # GHCR image names must be lower case.
+          IMAGE_NAME="ghcr.io/$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')/omniroute"
+          branch_tag=$(printf '%s' "$REF_NAME" | tr '[:upper:]' '[:lower:]' | sed -E 's#[^a-z0-9._-]+#-#g; s#^-+##; s#-+$##' | cut -c1-120)
+          {
+            echo "tags<<EOF"
+            echo "${IMAGE_NAME}:${branch_tag}"
+            echo "${IMAGE_NAME}:sha-${SHA::7}"
+            echo "${IMAGE_NAME}:fork-latest"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Log in to GHCR
+        if: github.event_name == 'push' || inputs.push_image
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          target: runner-base
+          platforms: linux/amd64
+          build-args: |
+            OMNIROUTE_USE_TURBOPACK=0
+            OMNIROUTE_BUILD_MEMORY_MB=12288
+          push: ${{ github.event_name == 'push' || inputs.push_image }}
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=fork-docker-amd64
+          cache-to: type=gha,scope=fork-docker-amd64,mode=max,ignore-error=true
