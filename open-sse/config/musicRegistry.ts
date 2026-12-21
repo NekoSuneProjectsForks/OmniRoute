@@ -7,6 +7,7 @@
 
 import { parseModelFromRegistry, getAllModelsFromRegistry } from "./registryUtils.ts";
 import { toRegistryMusicModels as toSyntxMusicModels } from "../services/syntxMediaCatalog.ts";
+import { CONSTANTS_MUSIC_PROVIDER } from "./providers/registry/constants/mediaModels.ts";
 
 interface MusicModel {
   id: string;
@@ -141,6 +142,7 @@ export const MUSIC_PROVIDERS: Record<string, MusicProvider> = {
       { id: "lyria-3.5", name: "Lyria 3.5" },
     ],
   },
+  constants: CONSTANTS_MUSIC_PROVIDER,
 };
 
 /**

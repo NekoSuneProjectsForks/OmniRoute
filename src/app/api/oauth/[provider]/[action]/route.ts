@@ -53,6 +53,21 @@ import { GITLAB_DUO_OAUTH_SETUP_MESSAGE } from "@/shared/constants/gitlabDuoSetu
 import { keychainImportOnlyGuard } from "./keychainImportOnly";
 import { buildRemoteOAuthHint } from "./remoteOAuthHint";
 import { authorizeM365, exchangeM365 } from "./m365Auth";
+import { ensureConstantsClient } from "@/lib/oauth/providers/constants";
+
+/**
+ * Providers whose OAuth server needs this install registered as a client (RFC 7591) for
+ * the redirect URI before an auth URL can name it. Returns an error response on failure.
+ */
+async function prepareDynamicClient(provider: string, redirectUri: string) {
+  if (provider !== "constants") return null;
+  try {
+    await ensureConstantsClient(redirectUri);
+    return null;
+  } catch (error) {
+    return errorResponse(502, sanitizeErrorMessage(error));
+  }
+}
 
 // Persist one callback server per provider across Next.js HMR reloads.
 if (!globalThis.__pkceCallbackStates) {
@@ -198,6 +213,8 @@ export async function GET(
       const requestedRedirectUri =
         searchParams.get("redirect_uri") || "http://localhost:8080/callback";
       const redirectUri = resolveBrowserOAuthRedirectUri(provider, requestedRedirectUri);
+      const registrationError = await prepareDynamicClient(provider, redirectUri);
+      if (registrationError) return registrationError;
       const authData = generateAuthData(provider, redirectUri);
       if (provider === "qoder" && !authData.authUrl) {
         return NextResponse.json({
@@ -376,6 +393,11 @@ async function handleStartCallbackServer(
     }, serverPort);
 
     const redirectUri = `http://${callbackHost}:${port}${callbackPath}`;
+    const registrationError = await prepareDynamicClient(provider, redirectUri);
+    if (registrationError) {
+      close();
+      return registrationError;
+    }
     const authData = generateAuthData(provider, redirectUri);
 
     callbackStates[provider] = {

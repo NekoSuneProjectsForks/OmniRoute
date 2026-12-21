@@ -44,6 +44,7 @@ import { handleSyntxMusicGeneration } from "./syntxAudio.ts";
 import { handleMinimaxMusicGeneration } from "./mediaGeneration/minimaxMusic.ts";
 import { clampPollBody } from "../utils/pollOptions.ts";
 import { handleElevenLabsMusicGeneration } from "./mediaGeneration/elevenLabsMusic.ts";
+import { handleConstantsMusicGeneration } from "./mediaGeneration/constantsMusic.ts";
 
 function normalizeKieSunoModel(model: string): string {
   const map: Record<string, string> = {
@@ -217,6 +218,18 @@ export async function handleMusicGeneration({
       body,
       credentials,
       log,
+    });
+  }
+
+  if (providerConfig.format === "constants-music") {
+    return handleConstantsMusicGeneration({
+      model,
+      provider,
+      providerConfig,
+      body,
+      credentials,
+      log,
+      signal,
     });
   }
 

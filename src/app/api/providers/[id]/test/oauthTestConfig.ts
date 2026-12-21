@@ -9,6 +9,11 @@ import { buildGitLabOAuthEndpoints, resolveGitLabOAuthBaseUrl } from "@/lib/oaut
 import { mistralVibeUserAgent } from "@omniroute/open-sse/config/mistralVibe.ts";
 import { ANTIGRAVITY_RUNTIME_BASE_URLS } from "@omniroute/open-sse/config/antigravityUpstream.ts";
 import { ULTRA_USAGE_URL } from "@/lib/usage/googleAiUltraQuotaFetcher";
+import { CONSTANTS_MCP_URL } from "@omniroute/open-sse/config/providers/registry/constants/mediaModels.ts";
+import {
+  CONSTANTS_MCP_ACCEPT,
+  CONSTANTS_TOOLS_LIST_BODY,
+} from "@/lib/providers/validation/constants";
 import { getAntigravityContentHeaders } from "@omniroute/open-sse/services/antigravityHeaders.ts";
 import { getAntigravityClientProfile } from "@omniroute/open-sse/services/antigravityClientProfile.ts";
 import {
@@ -507,6 +512,16 @@ export const OAUTH_TEST_CONFIG: Record<string, OAuthTestConfigEntry> = {
     method: "GET",
     authHeader: "Authorization",
     authPrefix: "Bearer ",
+    refreshable: true,
+  },
+  // Constants: its MCP server's tools/list is a free authenticated read.
+  constants: {
+    url: CONSTANTS_MCP_URL,
+    method: "POST",
+    authHeader: "Authorization",
+    authPrefix: "Bearer ",
+    extraHeaders: { "Content-Type": "application/json", Accept: CONSTANTS_MCP_ACCEPT },
+    body: CONSTANTS_TOOLS_LIST_BODY,
     refreshable: true,
   },
   // MegaBrain: the plan's usage limits are a free authenticated read that accepts both the

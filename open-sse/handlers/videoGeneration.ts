@@ -15,6 +15,7 @@ import { handleGoogleFlowVideoGeneration } from "./videoGeneration/googleFlowHan
 import { handleDeepinfraVideoGeneration } from "./videoGeneration/deepinfraHandler.ts";
 import { handleLeonardoVideoGeneration } from "./videoGeneration/leonardoHandler.ts";
 import { handleRenderhourVideoGeneration } from "./videoGeneration/renderhourHandler.ts";
+import { handleConstantsVideoGeneration } from "./videoGeneration/constantsHandler.ts";
 import { handleDashscopeVideoGeneration } from "./videoGeneration/dashscopeHandler.ts";
 import { handleMinimaxVideoGeneration } from "./videoGeneration/minimaxHandler.ts";
 import { handleNovitaVideoGeneration } from "./videoGeneration/novitaHandler.ts";
@@ -385,6 +386,19 @@ async function handleVideoGeneration({
       credentials,
       log,
       signal,
+    });
+  }
+
+  if (providerConfig.format === "constants-video") {
+    return handleConstantsVideoGeneration({
+      model,
+      provider,
+      providerConfig,
+      body,
+      credentials,
+      log,
+      signal,
+      recordCall: recordVideoJobCall,
     });
   }
 

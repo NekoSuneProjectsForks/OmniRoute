@@ -12,6 +12,7 @@ import { isLoopbackNodeHost } from "@/shared/network/loopbackNodeHost";
 import { isCustomSpeechModel } from "./customSpeechModel.ts";
 import { hasUnsafeModelIdSyntax } from "../utils/modelIdSafety.ts";
 import { RENDERHOUR_SPEECH_PROVIDER } from "./providers/registry/renderhour/mediaModels.ts";
+import { CONSTANTS_SPEECH_PROVIDER } from "./providers/registry/constants/mediaModels.ts";
 import {
   toRegistrySpeechModels as toSyntxSpeechModels,
   toRegistryTranscriptionModels as toSyntxTranscriptionModels,
@@ -955,6 +956,7 @@ export const AUDIO_SPEECH_PROVIDERS: Record<string, AudioProvider> = {
     models: toSyntxSpeechModels(),
   },
   renderhour: RENDERHOUR_SPEECH_PROVIDER,
+  constants: CONSTANTS_SPEECH_PROVIDER,
   cheaperinference: {
     id: "cheaperinference",
     baseUrl: "https://api.cheaperinference.com/v1/audio/speech",

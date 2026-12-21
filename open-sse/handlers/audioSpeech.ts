@@ -45,6 +45,7 @@ import {
 } from "../utils/audioResponse.ts";
 import { handleSyntxSpeech } from "./syntxAudio.ts";
 import { handleRenderhourSpeech } from "./renderhourSpeech.ts";
+import { handleConstantsSpeech } from "./constantsSpeech.ts";
 import { clampPollBody } from "../utils/pollOptions.ts";
 import {
   UPSTREAM_MEDIA_LIMITS,
@@ -1187,6 +1188,10 @@ async function handleAudioSpeech({
 
     if (providerConfig.format === "tortoise") {
       return handleTortoiseSpeech(providerConfig, body);
+    }
+
+    if (providerConfig.format === "constants-tts") {
+      return handleConstantsSpeech({ providerConfig, body, modelId, credentials });
     }
 
     if (providerConfig.format === "renderhour-tts") {

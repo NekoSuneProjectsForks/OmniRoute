@@ -70,6 +70,7 @@ const DUAL_AUTH_PROVIDER_IDS = new Set([
   "cline",
   "kilocode",
   "renderhour",
+  "constants",
   "megabrain",
   "freebuff",
 ]);

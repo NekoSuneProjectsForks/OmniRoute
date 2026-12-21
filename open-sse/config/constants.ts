@@ -196,6 +196,13 @@ export const OAUTH_ENDPOINTS = {
     auth: "https://renderhour.com/oauth/authorize",
     clientId: resolvePublicCred("renderhour_id"),
   },
+  // Constants registers its client per install (RFC 7591): the client id lives on each
+  // connection (providerSpecificData.clientId), not here.
+  constants: {
+    token: "https://oauth.constants.io/oauth2/token",
+    auth: "https://oauth.constants.io/oauth2/auth",
+    resource: "https://www.constants.io/api/mcp",
+  },
 };
 
 // Cache TTLs (seconds)

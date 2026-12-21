@@ -84,6 +84,18 @@ export const OAUTH_PROVIDERS = {
     authHint:
       "Sign in with your RenderHour account to spend its subscription credits on images (Nano Banana Pro, GPT Image 2, Seedream), video (Seedance, Kling, Veo) and speech, or paste an rh_… API key from renderhour.com/developers to pay from the API's dollar balance. Address models as renderhour/<model>.",
   },
+  constants: {
+    id: "constants",
+    serviceKinds: ["image", "video", "music", "tts"],
+    alias: "cst",
+    name: "Constants",
+    icon: "construction",
+    color: "#7C5CFF",
+    textIcon: "CS",
+    website: "https://www.constants.io",
+    authHint:
+      "Sign in with your Constants account (tokens are scoped to the organization you pick), or paste a wk_… API key from constants.io/install. Runs Constants' AI tools: images (constants/ai-image), video (video-grok-imagine, video-grok-imagine-1.5, video-omni, video-seedance, ugc-video, video-captions), music (constants/ai-music) and two-host podcasts on /v1/audio/speech (constants/podcast). Add one connection per account or organization.",
+  },
   "grok-cli": {
     id: "grok-cli",
     serviceKinds: ["llm", "image", "video", "tts", "stt"],

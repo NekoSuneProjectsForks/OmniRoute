@@ -264,6 +264,22 @@ export const RENDERHOUR_CONFIG = {
   codeChallengeMethod: "S256",
 };
 
+// Constants (constants.io) OAuth: the MCP authorization spec — authorization code with PKCE
+// for a public client that registers itself (RFC 7591 dynamic client registration), so
+// there is no client id to embed. Tokens are scoped to the organization picked on the
+// consent screen; `offline_access` returns a refresh token. `resource` (RFC 8707) names
+// the MCP server the token is for.
+export const CONSTANTS_CONFIG = {
+  issuer: "https://oauth.constants.io",
+  registrationUrl: "https://oauth.constants.io/oauth2/register",
+  authorizeUrl: "https://oauth.constants.io/oauth2/auth",
+  tokenUrl: "https://oauth.constants.io/oauth2/token",
+  resource: "https://www.constants.io/api/mcp",
+  scope: "mcp:read mcp:execute offline_access",
+  clientName: "OmniRoute",
+  codeChallengeMethod: "S256",
+};
+
 // Muse Code (Meta) OAuth — RFC 8628 device grant + subscription key mint.
 // Public CLI client id (Muse Code CLI); PKCE is not used on this grant.
 export const MUSE_CODE_CONFIG = {
@@ -705,6 +721,7 @@ export const PROVIDERS = {
   OPENFERENCE: "openference",
   INF_CODE: "inf-code",
   RENDERHOUR: "renderhour",
+  CONSTANTS: "constants",
   ZED: "zed",
   ZED_HOSTED: "zed-hosted",
   MUSE_CODE: "muse-code",

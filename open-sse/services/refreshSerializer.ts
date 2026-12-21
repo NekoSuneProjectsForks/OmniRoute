@@ -47,6 +47,8 @@ export const ROTATION_LOCK_GROUP: Record<string, string> = {
   // RenderHour rotates its refresh tokens (rhrt_*): each refresh returns a new pair
   // and the old token stops working at once, so siblings get their own lane.
   renderhour: "renderhour",
+  // Constants (Ory Hydra) rotates refresh tokens on every refresh; siblings get their own lane.
+  constants: "constants",
   // Google AI Ultra (Hermes) gets a new refresh token on every refresh
   // (googleAiUltraAuth.ts), so sibling connections get their own lane.
   "google-ai-ultra-hermes": "google-ai-ultra-hermes",
