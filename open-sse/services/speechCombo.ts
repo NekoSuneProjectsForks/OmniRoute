@@ -25,6 +25,7 @@ import {
   filterComboTargetsForKey,
   isKeyScopeBlockedCredentials,
   keylessProviderRejection,
+  withoutKeyScopeBlocked,
   type ComboKeyScope,
 } from "@omniroute/open-sse/services/comboKeyScope.ts";
 import { handleAudioSpeech } from "@omniroute/open-sse/handlers/audioSpeech.ts";
@@ -173,17 +174,21 @@ export async function executeSpeechCombo(
     } else if (providerConfig) {
       // GHSA-3w2r: keyless targets follow chat's #9057 rule for the caller key.
       const keylessCredentialKey = providerConfig.credentialProviderId || targetProvider;
+      // One lookup, shared by the scope check and (for a self-hosted server such as
+      // Speaches, whose connection names its address) the credentials passed on.
+      let keylessLookup: Promise<unknown> | null = null;
+      const lookupKeyless = () =>
+        (keylessLookup ??= getProviderCredentialsWithQuotaPreflight(
+          keylessCredentialKey,
+          null,
+          targetAllowedConnections,
+          resolvedModel,
+          { serviceKind: "tts" }
+        ));
       const keylessRejection = await keylessProviderRejection(
         targetProvider,
         targetAllowedConnections,
-        () =>
-          getProviderCredentialsWithQuotaPreflight(
-            keylessCredentialKey,
-            null,
-            targetAllowedConnections,
-            resolvedModel,
-            { serviceKind: "tts" }
-          )
+        lookupKeyless
       );
       if (keylessRejection) {
         lastError = {
@@ -192,6 +197,10 @@ export async function executeSpeechCombo(
         };
         fallbackCount += 1;
         continue;
+      }
+      if (providerConfig.connectionBaseUrlPath) {
+        const local = withoutKeyScopeBlocked(await lookupKeyless());
+        if (local && !isAllRateLimitedCredentials(local)) credentials = local;
       }
     }
 

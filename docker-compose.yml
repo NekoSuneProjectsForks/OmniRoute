@@ -10,6 +10,7 @@
 #    cliproxyapi → CLIProxyAPI sidecar on port 8317
 #    memory  → Qdrant sidecar on port 6333 (semantic memory offload)
 #    bifrost → Bifrost Go sidecar on port 8080 (Tier-1 LLM router)
+#    speaches → Speaches sidecar on port 8000 (self-hosted Piper/Kokoro TTS + Whisper)
 #
 #  Usage:
 #    docker compose --profile base up -d
@@ -22,6 +23,7 @@
 #    docker compose --profile cli --profile cliproxyapi up -d
 #    docker compose --profile base --profile memory up -d   # adds Qdrant sidecar
 #    docker compose --profile base --profile bifrost up -d  # adds Bifrost sidecar
+#    docker compose --profile base --profile speaches up -d # adds Speaches sidecar
 #
 #  Docker Compose uses `--profile <name> <command>`; `load profile` is not a
 #  valid command. The `base` profile has no CLI tools, and `host` is Linux-only.
@@ -338,6 +340,40 @@ services:
     profiles:
       - bifrost
 
+  # ── Profile: speaches (self-hosted speech sidecar) ───────────────
+  # Speaches (speaches.ai): OpenAI-compatible text-to-speech (Piper, Kokoro) and
+  # transcription (faster-whisper). Add a "Speaches" provider connection in the
+  # dashboard with base URL http://speaches:8000, then download voices and Whisper
+  # models from its provider page. Downloaded models live in the speaches-models
+  # volume. For an NVIDIA GPU use SPEACHES_IMAGE=ghcr.io/speaches-ai/speaches:0.8.3-cuda
+  # and give the service the GPU (deploy.resources.reservations.devices).
+  speaches:
+    image: ${SPEACHES_IMAGE:-ghcr.io/speaches-ai/speaches:0.8.3-cpu}
+    container_name: omniroute-speaches
+    restart: unless-stopped
+    ports:
+      - "${SPEACHES_BIND_HOST:-127.0.0.1}:${SPEACHES_PORT:-8000}:8000"
+    volumes:
+      - speaches-models:/home/ubuntu/.cache/huggingface/hub
+    environment:
+      - LOG_LEVEL=${SPEACHES_LOG_LEVEL:-info}
+      # Gradio UI on "/"; OmniRoute's dashboard manages the models, so it stays off.
+      - ENABLE_UI=${SPEACHES_ENABLE_UI:-false}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    profiles:
+      - speaches
+
   # ── Profile: cliproxyapi (CLIProxyAPI as sidecar) ─────────────────
   # Official pre-built image lives on Docker Hub (eceasy/cli-proxy-api);
   # ghcr.io/router-for-me/* is not publicly pullable. v6.9.7 is the pinned
@@ -456,6 +492,8 @@ volumes:
     name: omniroute-qdrant-data
   bifrost-data:
     name: omniroute-bifrost-data
+  speaches-models:
+    name: omniroute-speaches-models
   codex-appserver-token:
     name: omniroute-codex-appserver-token
   codex-appserver-home:

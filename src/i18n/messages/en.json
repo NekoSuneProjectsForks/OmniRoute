@@ -17967,5 +17967,33 @@
   "formValidation": {
     "required": "{field} is required",
     "maxLength": "{field} can have at most {max, number} characters (currently {count, number})"
+  },
+  "speaches": {
+    "title": "Speaches models",
+    "description": "Piper and Kokoro voices and Whisper transcription models on your Speaches server.",
+    "server": "Server: {url}",
+    "browse": "Browse models",
+    "refresh": "Refresh list",
+    "loading": "Loading…",
+    "loadFailed": "Could not reach Speaches. Check the base URL on the connection.",
+    "actionFailed": "Speaches request failed",
+    "installed": "Installed ({count})",
+    "noneInstalled": "No models installed yet. Browse models to download a voice or a Whisper model.",
+    "tts": "Speech",
+    "stt": "Transcription",
+    "delete": "Delete",
+    "download": "Download",
+    "isInstalled": "Installed",
+    "downloaded": "Downloaded {model}",
+    "deleted": "Deleted {model}",
+    "search": "Search by name or language (e.g. en_US, de)",
+    "downloadHint": "Downloads run on the Speaches server and can take a few minutes for large models. Installed models are used as speaches/<model id>.",
+    "noMatches": "No models match.",
+    "family": {
+      "piper": "Piper voices ({count})",
+      "kokoro": "Kokoro ({count})",
+      "whisper": "Whisper ({count})",
+      "other": "Other ({count})"
+    }
   }
 }

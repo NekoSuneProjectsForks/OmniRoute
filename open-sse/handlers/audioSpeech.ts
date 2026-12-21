@@ -20,7 +20,11 @@ import { stripTrailingSlashes } from "../utils/urlSanitize.ts";
  * - Vercel AI Gateway: POST { text, outputFormat } to /v4/ai/speech-model → { audio: base64 }
  */
 
-import { getSpeechProvider, parseSpeechModel } from "../config/audioRegistry.ts";
+import {
+  getSpeechProvider,
+  parseSpeechModel,
+  withConnectionBaseUrl,
+} from "../config/audioRegistry.ts";
 import { buildAuthHeaders } from "../config/registryUtils.ts";
 import { kieExecutor } from "../executors/kie.ts";
 import { extractSpeechInstruction, vertexGenerateSpeech } from "../executors/vertexMedia.ts";
@@ -1050,6 +1054,9 @@ async function handleAudioSpeech({
     providerConfig = parsed.provider ? getSpeechProvider(parsed.provider) : null;
     modelId = parsed.model;
   }
+
+  // A self-hosted server (Speaches) is reached at the address its connection names.
+  if (providerConfig) providerConfig = withConnectionBaseUrl(providerConfig, credentials);
 
   if (!providerConfig) {
     return errorResponse(

@@ -303,4 +303,20 @@ export const LOCAL_PROVIDERS = {
       "No API key required. Configure the local ComfyUI base URL (default: http://localhost:8188).",
     localDefault: "http://localhost:8188",
   },
+  speaches: {
+    id: "speaches",
+    serviceKinds: ["tts", "stt"],
+    alias: "speaches",
+    name: "Speaches",
+    icon: "record_voice_over",
+    color: "#0EA5E9",
+    textIcon: "SP",
+    website: "https://speaches.ai",
+    hasFree: false,
+    freeNote:
+      "Local runtime: it runs on your own hardware, so there is no hosted free offer; the software license is free.",
+    authHint:
+      "No API key required. Configure the Speaches base URL (default: http://localhost:8000; in Docker Compose, http://speaches:8000). Download Piper and Kokoro voices and Whisper models from this page.",
+    localDefault: "http://localhost:8000",
+  },
 };

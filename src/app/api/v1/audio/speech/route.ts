@@ -7,6 +7,7 @@ import {
 } from "@/sse/services/auth";
 import { parseSpeechModel, getSpeechProvider } from "@omniroute/open-sse/config/audioRegistry.ts";
 import { resolveDynamicAudioProviders } from "@/app/api/v1/_shared/audioProviderNodes";
+import { resolveLocalOverrideCredentials } from "@/app/api/v1/_shared/videoModelResolution";
 import { errorResponse } from "@omniroute/open-sse/utils/error.ts";
 import { HTTP_STATUS } from "@omniroute/open-sse/config/constants.ts";
 import { enforceApiKeyPolicy } from "@/shared/utils/apiKeyPolicy";
@@ -133,16 +134,28 @@ async function postHandler(request, context) {
     // reachable by a connection-scoped key only when its allowlist admits
     // keyless providers or an in-scope connection serves it (chat's #9057).
     const keylessCredentialKey = providerConfig.credentialProviderId || provider;
-    const keylessRejection = await keylessProviderRejection(provider, allowedConnections, () =>
-      getProviderCredentialsWithQuotaPreflight(
+    if (providerConfig.connectionBaseUrlPath) {
+      // A self-hosted server (Speaches): the in-scope connection, if any, names the
+      // address to call; without one the registry default (localhost) is used.
+      const local = await resolveLocalOverrideCredentials(
         keylessCredentialKey,
-        null,
         allowedConnections,
-        null,
-        { serviceKind: "tts" }
-      )
-    );
-    if (keylessRejection) return keylessRejection;
+        "tts"
+      );
+      if (local.rejection) return local.rejection;
+      credentials = local.credentials;
+    } else {
+      const keylessRejection = await keylessProviderRejection(provider, allowedConnections, () =>
+        getProviderCredentialsWithQuotaPreflight(
+          keylessCredentialKey,
+          null,
+          allowedConnections,
+          null,
+          { serviceKind: "tts" }
+        )
+      );
+      if (keylessRejection) return keylessRejection;
+    }
   }
 
   let response = await handleAudioSpeech({

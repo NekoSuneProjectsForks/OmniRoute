@@ -392,6 +392,9 @@ const EXPECTED: Record<InventoryKind, Record<string, number>> = {
     "src/lib/services/codexResetCreditAutospend.ts": 1,
     // The daily credit sweep rechecks the auxiliary lease before any provider call.
     "src/lib/services/dailyCheckIn.ts": 1,
+    // The Speaches model manager reads its connection only for the server's base URL to
+    // list, download and delete models; audio requests are dispatched elsewhere (class C).
+    "src/lib/speaches/client.ts": 1,
     "src/lib/sync/bundle.ts": 1,
     // #11495: verify-only sweep queries oauth + cookie connections
     // #13874: the health check re-reads the row inside the refresh lane to see whether

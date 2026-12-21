@@ -1900,6 +1900,30 @@
       "sourceUrl": "https://docs.flex.ai/inference-api/quickstart",
       "checkedAt": "2026-12-09",
       "checkedExcerpt": "Pick a text model from the catalog. The examples below use Llama-3.3-70B-Instruct-FP8, and call the US endpoint, https://api.flex.ai/v1."
+    },
+    {
+      "providerId": "constants",
+      "addedOn": "2026-12-21",
+      "discoveredVia": "provider-page",
+      "sourceUrl": "https://www.constants.io/tools",
+      "checkedAt": "2026-12-21",
+      "checkedExcerpt": "Generate images from text descriptions, or edit an uploaded image with a prompt."
+    },
+    {
+      "providerId": "constants-people",
+      "addedOn": "2026-12-21",
+      "discoveredVia": "provider-page",
+      "sourceUrl": "https://www.constants.io/",
+      "checkedAt": "2026-12-21",
+      "checkedExcerpt": "Find and research the people you build for."
+    },
+    {
+      "providerId": "speaches",
+      "addedOn": "2026-12-21",
+      "discoveredVia": "provider-page",
+      "sourceUrl": "https://speaches.ai/",
+      "checkedAt": "2026-12-21",
+      "checkedExcerpt": "is an OpenAI API-compatible server supporting streaming transcription, translation, and speech generation."
     }
   ],
   "contributorPending": [

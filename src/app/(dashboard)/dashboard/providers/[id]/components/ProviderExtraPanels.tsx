@@ -10,6 +10,7 @@ import ProviderParamFilterSection from "./ProviderParamFilterSection";
 import ProviderInterceptionSection from "./ProviderInterceptionSection";
 import ProviderCcAliasSection from "./ProviderCcAliasSection";
 import OpencodeServerSettingsCard from "../../components/OpencodeServerSettingsCard";
+import SpeachesModelsCard from "../../components/SpeachesModelsCard";
 import ProviderCliVersionSection from "./ProviderCliVersionSection";
 
 export default function ProviderExtraPanels({ providerId }: { providerId: string }) {
@@ -26,6 +27,9 @@ export default function ProviderExtraPanels({ providerId }: { providerId: string
 
       {/* opencode CLI server: address + CLI binary path (local provider) */}
       {providerId === "opencode-server" && <OpencodeServerSettingsCard />}
+
+      {/* Speaches: download Piper / Kokoro voices and Whisper models (local provider) */}
+      {providerId === "speaches" && <SpeachesModelsCard />}
 
       {/* Claude Code discovery-alias gate — provider/model on/off/inherit */}
       <ProviderCcAliasSection providerId={providerId} />

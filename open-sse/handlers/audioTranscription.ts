@@ -23,6 +23,7 @@ import {
   getTranscriptionProvider,
   parseTranscriptionModel,
   type AudioProvider,
+  withConnectionBaseUrl,
 } from "../config/audioRegistry.ts";
 import { buildAuthHeaders } from "../config/registryUtils.ts";
 import { SafeOutboundFetchError, safeOutboundFetch } from "@/shared/network/safeOutboundFetch";
@@ -1140,11 +1141,15 @@ export async function handleAudioTranscription({
   if (typeof model !== "string") return model;
 
   // Use pre-resolved provider/model from route handler if available (supports dynamic provider_nodes).
-  const [providerConfig, modelId] = resolveTranscriptionTarget(
+  const [resolvedConfig, modelId] = resolveTranscriptionTarget(
     model,
     resolvedProvider,
     resolvedModel
   );
+  // A self-hosted server (Speaches) is reached at the address its connection names.
+  const providerConfig = resolvedConfig
+    ? withConnectionBaseUrl(resolvedConfig, credentials)
+    : resolvedConfig;
 
   if (!providerConfig) {
     return errorResponse(

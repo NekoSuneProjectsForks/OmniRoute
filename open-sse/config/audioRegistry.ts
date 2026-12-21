@@ -52,6 +52,12 @@ export interface AudioProvider {
    */
   defaultVoice?: string;
   /**
+   * The provider's server address comes from its connection: a connection with
+   * `providerSpecificData.baseUrl` (e.g. `http://speaches:8000`) sends requests to that
+   * address plus this path, in place of `baseUrl` (the zero-configuration default).
+   */
+  connectionBaseUrlPath?: string;
+  /**
    * The adapter can only run the models listed in `models` (e.g. Gemini Live's
    * BidiGenerateContent socket), not every model the provider tags with this
    * endpoint. Endpoint-adapter evidence (#16929) is then scoped per model.
@@ -274,6 +280,24 @@ export const AUDIO_TRANSCRIPTION_PROVIDERS: Record<string, AudioProvider> = {
     models: [
       { id: "openai/whisper-large-v3-turbo", name: "Whisper Large v3 Turbo (HF)" },
       { id: "openai/whisper-large-v3", name: "Whisper Large v3 (HF)" },
+    ],
+  },
+
+  // Speaches (speaches.ai): a self-hosted, OpenAI-compatible speech server running
+  // faster-whisper. Its address is the connection's base URL (default localhost:8000).
+  // Any installed model works as `speaches/<model id>`; the dashboard's Speaches panel
+  // downloads models and lists the installed ones. These are well-known defaults.
+  speaches: {
+    id: "speaches",
+    baseUrl: "http://localhost:8000/v1/audio/transcriptions",
+    connectionBaseUrlPath: "/v1/audio/transcriptions",
+    authType: "none",
+    authHeader: "none",
+    format: "openai",
+    models: [
+      { id: "Systran/faster-whisper-small", name: "Whisper Small (Speaches)" },
+      { id: "Systran/faster-distil-whisper-large-v3", name: "Distil Whisper Large v3 (Speaches)" },
+      { id: "Systran/faster-whisper-large-v3", name: "Whisper Large v3 (Speaches)" },
     ],
   },
 
@@ -667,6 +691,24 @@ export const AUDIO_SPEECH_PROVIDERS: Record<string, AudioProvider> = {
     defaultVoice: "default",
     supportedFormats: ["wav", "pcm"],
     models: [{ id: "phonon", name: "Phonon" }],
+  },
+
+  // Speaches (speaches.ai): self-hosted Piper and Kokoro voices behind an
+  // OpenAI-compatible /v1/audio/speech. A Piper model is one voice and ignores `voice`;
+  // Kokoro needs one of its own voice names, hence the default.
+  speaches: {
+    id: "speaches",
+    baseUrl: "http://localhost:8000/v1/audio/speech",
+    connectionBaseUrlPath: "/v1/audio/speech",
+    authType: "none",
+    authHeader: "none",
+    format: "openai",
+    defaultVoice: "af_heart",
+    models: [
+      { id: "speaches-ai/Kokoro-82M-v1.0-ONNX", name: "Kokoro 82M (Speaches)" },
+      { id: "speaches-ai/piper-en_US-amy-medium", name: "Piper en_US Amy (Speaches)" },
+      { id: "speaches-ai/piper-en_US-lessac-high", name: "Piper en_US Lessac (Speaches)" },
+    ],
   },
 
   qwen: {
@@ -1276,4 +1318,20 @@ export function getAllAudioModels(customModelsByProvider: Record<string, unknown
   }
 
   return models;
+}
+
+/**
+ * The provider config to call for a connection: `baseUrl` replaced by the connection's
+ * `providerSpecificData.baseUrl` plus `connectionBaseUrlPath`, when the provider takes its
+ * address from its connection and the connection names one. Otherwise `config` as is.
+ */
+export function withConnectionBaseUrl<T extends AudioProvider>(config: T, credentials: unknown): T {
+  if (!config?.connectionBaseUrlPath) return config;
+  const data = (credentials as { providerSpecificData?: { baseUrl?: unknown } } | null)
+    ?.providerSpecificData;
+  const configured = typeof data?.baseUrl === "string" ? data.baseUrl.trim() : "";
+  if (!/^https?:\/\//i.test(configured)) return config;
+  // An address entered with the API prefix (`http://host:8000/v1`) is taken as the host.
+  const base = configured.replace(/\/+$/, "").replace(/\/v1$/i, "");
+  return { ...config, baseUrl: `${base}${config.connectionBaseUrlPath}` };
 }
