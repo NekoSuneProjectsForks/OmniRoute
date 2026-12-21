@@ -300,6 +300,50 @@ test("video: create_video gets the model, length, ratio and resolution", async (
   ]);
 });
 
+test("video: a workspace out of credits is a 402 with Constants' reason, not a missing video", async () => {
+  // What constants_execute_tool really answers when credits run short: a "success" item
+  // with an upgrade notice and no run. It used to end as "Constants finished without a video".
+  const calls: string[] = [];
+  globalThis.fetch = (async (_input: string | URL, init: RequestInit = {}) => {
+    const message = JSON.parse(String(init.body));
+    calls.push(message.params.name);
+    return Response.json({
+      jsonrpc: "2.0",
+      id: message.id,
+      result: {
+        structuredContent: {
+          kind: "batch",
+          results: [
+            {
+              index: 0,
+              tool_name: "create_video",
+              status: "success",
+              successful: true,
+              data: {
+                kind: "upgrade_plan",
+                message: "This tool needs about 26 credits and your workspace has 17 left.",
+                balance: 17,
+                required: 26,
+                upgrade_url: "https://www.constants.io/api/billing/checkout?t=secret-token",
+              },
+            },
+          ],
+        },
+      },
+    });
+  }) as typeof fetch;
+  const result = await handleVideoGeneration({
+    body: { model: "constants/video-grok-imagine", prompt: "neon city", poll_interval_ms: 1 },
+    credentials: { apiKey: "wk_key" },
+    log: null,
+  });
+  assert.equal(result.success, false);
+  assert.equal(result.status, 402);
+  assert.match(result.error, /needs about 26 credits and your workspace has 17 left/);
+  assert.doesNotMatch(result.error, /secret-token/);
+  assert.deepEqual(calls, ["constants_execute_tool"]);
+});
+
 test("video: UGC ads take a product URL; captions need a video and return subtitles", async () => {
   const seen = fakeConstants({
     output: () => ({

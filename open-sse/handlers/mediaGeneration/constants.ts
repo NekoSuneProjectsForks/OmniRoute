@@ -315,6 +315,20 @@ function failureMessage(value: unknown): string {
   return "unknown reason";
 }
 
+/**
+ * A workspace without enough credits gets no run: the batch item is `status: "success"`
+ * with `data: { kind: "upgrade_plan", message, balance, required, upgrade_url }`. That
+ * is a 402, not an empty result. The checkout link carries a token and is not passed on.
+ */
+function throwIfOutOfCredits(label: string, data: Record<string, unknown>): void {
+  if (data.kind !== "upgrade_plan") return;
+  const message =
+    typeof data.message === "string" && data.message
+      ? data.message
+      : "this workspace does not have enough credits";
+  throw new ConstantsRequestError(402, sanitizeErrorMessage(`Constants ${label}: ${message}`));
+}
+
 /** The top-level `…Final` file links of a run's output (create_song's `audioFileFinal`). */
 function finalFileUrls(output: unknown): string[] {
   if (!isRecord(output)) return [];
@@ -440,6 +454,7 @@ export async function runConstantsTools({
           );
         }
         const data = isRecord(item.data) ? item.data : {};
+        throwIfOutOfCredits(label, data);
         const runId = typeof data.run_id === "string" ? data.run_id : null;
         const pending = PENDING_STATUSES.has(String(item.status ?? statusOf(data)));
         if (runId && pending) {
