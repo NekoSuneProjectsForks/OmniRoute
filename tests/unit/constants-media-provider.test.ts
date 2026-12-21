@@ -401,24 +401,33 @@ test("music: a prompt is simple mode, lyrics switch to lyrics mode", async () =>
   assert.equal(seen.calls[0].args.tools[0].tool_name, "create_song");
 });
 
-test("music: create_song's running `state` is waited out and its bare-URL MP3 is returned", async () => {
-  // The shape constants_check_run really returns for create_song: no `status`, a `state`,
-  // album art as a file object, and the audio as plain URL strings.
+test("music: create_song is done when its final MP3 downloads, though it still says running", async () => {
+  // The shape constants_check_run really returns for create_song: no `status`, a `state`
+  // that stays "running" after the MP3 is done, album art as a file object, and the audio
+  // as plain URL strings. `audioFileFinal` is named from the start but 404s until ready.
   const song = (state: string) => ({
     state,
     title: "Constants",
     clipId: "clip-1",
-    streaming: state === "running",
+    streaming: true,
     albumArt: file("art", "image/png"),
     audioFile: "https://files.constants.io/api/proxy/music/clip-1",
     audioFileFinal: `${FILES}/song/generated-song.mp3`,
   });
   // Before the fix the first `state: "running"` answer counted as finished and only the
   // album art was found: "Constants finished without audio".
-  const seen = fakeConstants({
-    pendingChecks: 0,
-    output: () => song((seen.checks.get("run-0") ?? 0) < 3 ? "running" : "complete"),
-  });
+  const seen = fakeConstants({ pendingChecks: 0, output: () => song("running") });
+  const fake = globalThis.fetch;
+  const probes: string[] = [];
+  globalThis.fetch = (async (input: string | URL, init: RequestInit = {}) => {
+    const url = String(input);
+    if (url.endsWith("/generated-song.mp3")) {
+      probes.push((init.headers as Record<string, string>).Range);
+      const ready = (seen.checks.get("run-0") ?? 0) >= 3;
+      return new Response(ready ? "x" : "missing", { status: ready ? 206 : 404 });
+    }
+    return fake(input, init);
+  }) as typeof fetch;
   const result = await handleMusicGeneration({
     body: { model: "constants/ai-music", prompt: "synthwave", poll_interval_ms: 1 },
     credentials: { apiKey: "wk_key" },
@@ -426,6 +435,7 @@ test("music: create_song's running `state` is waited out and its bare-URL MP3 is
   });
   assert.equal(result.success, true, JSON.stringify(result));
   assert.equal(seen.checks.get("run-0"), 3);
+  assert.deepEqual(probes, ["bytes=0-0", "bytes=0-0", "bytes=0-0"]);
   // One track: the finished MP3, not also the live-stream link.
   assert.deepEqual(result.data.data, [{ url: `${FILES}/song/generated-song.mp3`, format: "mp3" }]);
 

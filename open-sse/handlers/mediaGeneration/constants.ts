@@ -315,6 +315,39 @@ function failureMessage(value: unknown): string {
   return "unknown reason";
 }
 
+/** The top-level `…Final` file links of a run's output (create_song's `audioFileFinal`). */
+function finalFileUrls(output: unknown): string[] {
+  if (!isRecord(output)) return [];
+  return Object.entries(output)
+    .filter(([key, value]) => /final$/i.test(key) && typeof value === "string")
+    .map(([, value]) => value as string)
+    .filter((url) => /^https:\/\//i.test(url));
+}
+
+/**
+ * create_song keeps reporting `state: "running"` long after its MP3 is done, and names
+ * `audioFileFinal` before the file exists (404 until then). So a run that is still
+ * "running" counts as finished once every `…Final` link downloads.
+ */
+async function finalFilesReady(output: unknown, signal?: AbortSignal | null): Promise<boolean> {
+  const urls = finalFileUrls(output);
+  if (urls.length === 0) return false;
+  for (const url of urls) {
+    try {
+      const response = await fetch(url, {
+        headers: { Range: "bytes=0-0" },
+        signal: signal ?? undefined,
+      });
+      await response.body?.cancel().catch(() => {});
+      if (!response.ok) return false;
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") throw err;
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Waits for one run through constants_check_run, which itself blocks up to 30 s. */
 async function waitForRun({
   baseUrl,
@@ -349,7 +382,7 @@ async function waitForRun({
         sanitizeErrorMessage(`Constants run ${runId} failed: ${failureMessage(output)}`)
       );
     }
-    if (!PENDING_STATUSES.has(status)) {
+    if (!PENDING_STATUSES.has(status) || (await finalFilesReady(output, signal))) {
       return { runId, output, files: collectConstantsFiles(output) };
     }
     log?.info?.("CONSTANTS", `run ${runId} ${status}`);
