@@ -136,7 +136,10 @@ import { validateParetoProvider } from "./validation/pareto";
 import { validateClineProvider } from "./validation/cline";
 import { validateKilocodeProvider } from "./validation/kilocode";
 import { validateMegabrainProvider } from "./validation/megabrain";
-import { validateConstantsProvider } from "./validation/constants";
+import {
+  validateConstantsPeopleProvider,
+  validateConstantsProvider,
+} from "./validation/constants";
 import { validateCloudgpuProvider } from "./validation/cloudgpu";
 import { validateAdobeFireflyProvider } from "./validation/adobeFirefly";
 import { validateByteplusProvider } from "./validation/byteplus";
@@ -413,6 +416,8 @@ async function dispatchProviderValidation({
     megabrain: validateMegabrainProvider,
     // Constants' MCP server is its API: tools/list is the free authenticated read.
     constants: validateConstantsProvider,
+    // People Search (cps_… keys): listing saved-people lists is a free authenticated read.
+    "constants-people": validateConstantsPeopleProvider,
     cloudgpu: validateCloudgpuProvider,
     martllm: validateMartllmProvider,
     deepgram: validateDeepgramProvider,

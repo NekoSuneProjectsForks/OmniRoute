@@ -190,6 +190,25 @@ export const APIKEY_PROVIDERS_SPECIALTY = {
     freeNote:
       "Each new API key includes 10M free tokens, once, for non-commercial use (https://jina.ai/reader/, checked 2026-12-07).",
   },
+  // Constants People Search (constants.io/people-search): people search, profile research
+  // and work contacts over REST, on /v1/people/{search,research,contact}. Separate from the
+  // `constants` card: its cps_… workspace keys do not work on the Constants MCP server, and
+  // wk_… keys do not work here. Deny-by-default on the OmniRoute side (peopleSearchRoute.ts).
+  "constants-people": {
+    id: "constants-people",
+    serviceKinds: [],
+    alias: "cpeople",
+    name: "Constants People Search",
+    icon: "person_search",
+    color: "#7C5CFF",
+    textIcon: "CP",
+    website: "https://www.constants.io/people-search",
+    authHint:
+      "cps_… API key from constants.io/people-search/app → API Keys (one key per workspace; add one connection per workspace). Serves POST /v1/people/search, /v1/people/research and /v1/people/contact. Only OmniRoute API keys whose model list explicitly names constants-people/search, constants-people/research, constants-people/contact or constants-people/* may call them, and every search must set max_credits.",
+    notice: {
+      apiKeyUrl: "https://www.constants.io/people-search/app",
+    },
+  },
   // Decision / evaluation API (System One / Jev). Not a chat provider — no
   // chat models in the registry. Used by the jev combo strategy (#15276) and
   // by any future System One passthrough (#13987).

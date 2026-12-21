@@ -516,6 +516,58 @@ export const v1ClassifySchema = z
   })
   .catchall(z.unknown());
 
+// POST /v1/people/* — Constants People Search (constants.io/people-search REST API).
+// Field limits are Constants' documented ones. `max_credits` is required on search here
+// (Constants makes it optional): an OmniRoute key must never start an uncapped search.
+const peopleProfileUrlSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .url()
+  .refine((value) => /^https:\/\//i.test(value), "must be an https:// profile address");
+
+export const PEOPLE_SEARCH_MAX_CREDITS = 100_000;
+
+export const v1PeopleSearchSchema = z
+  .object({
+    query: z.string().trim().min(1).max(4000),
+    max_credits: z.number().int().min(1).max(PEOPLE_SEARCH_MAX_CREDITS),
+    max_results: z.number().int().min(1).max(5000).optional(),
+    list_id: z.string().uuid().optional(),
+  })
+  .strict();
+
+export const v1PeopleResearchSchema = z
+  .object({
+    profile_url: peopleProfileUrlSchema,
+    platforms: z
+      .array(z.enum(["x", "instagram", "tiktok", "facebook", "youtube"]))
+      .max(5)
+      .optional(),
+    linkedin_posts: z.number().int().min(0).max(100).optional(),
+    max_results: z
+      .object({
+        x: z.number().int().min(1).max(50),
+        tiktok: z.number().int().min(1).max(30),
+        facebook: z.number().int().min(1).max(7),
+        youtube: z.number().int().min(1).max(50),
+      })
+      .partial()
+      .strict()
+      .optional(),
+    enrich_accounts: z.boolean().optional(),
+    account_following: z.number().int().min(0).max(500).optional(),
+    transcribe_videos: z.boolean().optional(),
+    research_questions: z.array(z.string().trim().min(1).max(1000)).max(10).optional(),
+  })
+  // Other documented options (account_posts, account_comments, *_cursor) pass through;
+  // Constants validates them.
+  .catchall(z.unknown());
+
+export const v1PeopleContactSchema = z
+  .object({ profile_urls: z.array(peopleProfileUrlSchema).min(1).max(10) })
+  .strict();
+
 // POST /v1/segment — Jina segmenter (segment.jina.ai).
 export const v1SegmentSchema = z
   .object({

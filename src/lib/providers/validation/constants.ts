@@ -32,3 +32,25 @@ export async function validateConstantsProvider({ apiKey, providerSpecificData =
     return toValidationErrorResult(error);
   }
 }
+
+/**
+ * Constants People Search key check (`cps_…`): listing the workspace's saved-people lists
+ * is a free authenticated read (reading and saving cost no credits; 401 for a bad key).
+ */
+export const CONSTANTS_PEOPLE_LISTS_URL = "https://www.constants.io/people-search/v1/lists";
+
+export async function validateConstantsPeopleProvider({ apiKey, providerSpecificData = {} }: any) {
+  try {
+    const res = await validationRead(CONSTANTS_PEOPLE_LISTS_URL, {
+      method: "GET",
+      headers: { ...buildBearerHeaders(apiKey, providerSpecificData), Accept: "application/json" },
+    });
+    if (res.status === 200) return { valid: true, error: null };
+    if (res.status === 401 || res.status === 403) {
+      return { valid: false, error: "Invalid API key" };
+    }
+    return { valid: false, error: `Validation failed: ${res.status}` };
+  } catch (error: unknown) {
+    return toValidationErrorResult(error);
+  }
+}
