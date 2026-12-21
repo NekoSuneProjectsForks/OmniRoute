@@ -19,6 +19,23 @@ const FREEBUFF_CHAT_USER_AGENT =
   "ai-sdk/openai-compatible/0.0.0-test/codebuff ai-sdk/provider-utils/3.0.25 runtime/browser";
 const FREEBUFF_SSE_GZIP_RECOVERY_HEADER = "x-freebuff-sse-gzip-recovery";
 
+/**
+ * The Freebuff CLI sends its version on every request (session, agent runs, chat) as
+ * `x-freebuff-client-version`; a request without a current one is refused with 410
+ * "This version of Freebuff is out of date". The default is the CLI release this was
+ * checked against (npm `freebuff` 0.2.39). When Freebuff raises its minimum again, set
+ * OMNIROUTE_FREEBUFF_CLIENT_VERSION to the current `npm view freebuff version`.
+ */
+export const FREEBUFF_CLIENT_VERSION_HEADER = "x-freebuff-client-version";
+export const DEFAULT_FREEBUFF_CLIENT_VERSION = "0.2.39";
+
+export function freebuffClientVersion(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env.OMNIROUTE_FREEBUFF_CLIENT_VERSION?.trim();
+  return configured && /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(configured)
+    ? configured
+    : DEFAULT_FREEBUFF_CLIENT_VERSION;
+}
+
 function generateClientSessionId(): string {
   const alphabet = "0123456789abcdefghijklmnopqrstuvwxyz";
   let out = "";
@@ -58,10 +75,12 @@ export class FreebuffExecutor extends BaseExecutor {
         : model || "deepseek/deepseek-v4-flash";
     const agentId = MODEL_TO_AGENT[requestedModel] || "base2-free";
 
+    const clientVersion = freebuffClientVersion();
     const authHeaders = {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
       "User-Agent": "codebuff/0.1.0 (darwin-arm64)",
+      [FREEBUFF_CLIENT_VERSION_HEADER]: clientVersion,
     };
 
     let instanceId = "";
@@ -169,6 +188,7 @@ export class FreebuffExecutor extends BaseExecutor {
       "User-Agent": FREEBUFF_CHAT_USER_AGENT,
       Accept: "application/json, text/event-stream",
       [FREEBUFF_SSE_GZIP_RECOVERY_HEADER]: "1",
+      [FREEBUFF_CLIENT_VERSION_HEADER]: clientVersion,
       "x-freebuff-instance-id": instanceId,
       ...(runId ? { "x-codebuff-run-id": runId } : {}),
       "x-codebuff-agent-id": agentId,

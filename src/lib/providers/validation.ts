@@ -1,4 +1,8 @@
 import { getCodeBuddyApiKey } from "@omniroute/open-sse/executors/codebuddy/credentials.ts";
+import {
+  FREEBUFF_CLIENT_VERSION_HEADER,
+  freebuffClientVersion,
+} from "@omniroute/open-sse/executors/freebuff.ts";
 import { probeCodeBuddyApiKey } from "@omniroute/open-sse/services/usage/codebuddyConfig.ts";
 import { getEmbeddingProvider } from "@omniroute/open-sse/config/embeddingRegistry.ts";
 import { getRegistryEntry } from "@omniroute/open-sse/config/providerRegistry.ts";
@@ -136,10 +140,7 @@ import { validateParetoProvider } from "./validation/pareto";
 import { validateClineProvider } from "./validation/cline";
 import { validateKilocodeProvider } from "./validation/kilocode";
 import { validateMegabrainProvider } from "./validation/megabrain";
-import {
-  validateConstantsPeopleProvider,
-  validateConstantsProvider,
-} from "./validation/constants";
+import { validateConstantsPeopleProvider, validateConstantsProvider } from "./validation/constants";
 import { validateCloudgpuProvider } from "./validation/cloudgpu";
 import { validateAdobeFireflyProvider } from "./validation/adobeFirefly";
 import { validateByteplusProvider } from "./validation/byteplus";
@@ -200,6 +201,8 @@ export async function validateFreebuffProvider({ apiKey }: { apiKey: string }) {
         "Content-Type": "application/json",
         "User-Agent": "codebuff/0.1.0 (darwin-arm64)",
         "x-freebuff-model": "deepseek/deepseek-v4-flash",
+        // Without a current CLI version Freebuff answers 410 "out of date".
+        [FREEBUFF_CLIENT_VERSION_HEADER]: freebuffClientVersion(),
       },
       body: JSON.stringify({}),
       signal: AbortSignal.timeout(15000),

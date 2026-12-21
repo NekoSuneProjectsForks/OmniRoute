@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { FreebuffExecutor } from "../../open-sse/executors/freebuff.ts";
+import {
+  DEFAULT_FREEBUFF_CLIENT_VERSION,
+  FreebuffExecutor,
+  freebuffClientVersion,
+} from "../../open-sse/executors/freebuff.ts";
 import type { ExecuteInput } from "../../open-sse/executors/base.ts";
 import { freebuffProvider } from "../../open-sse/config/providers/registry/freebuff/index.ts";
 import { APIKEY_PROVIDERS_GATEWAYS } from "../../src/shared/constants/providers/apikey/gateways.ts";
@@ -82,6 +86,53 @@ test("FreebuffExecutor: chat completions carry the current SDK User-Agent and gz
   }
 });
 
+test("FreebuffExecutor: every Freebuff request carries the CLI client version (no 410 out of date)", async () => {
+  const originalFetch = globalThis.fetch;
+  const previous = process.env.OMNIROUTE_FREEBUFF_CLIENT_VERSION;
+  const seen: Array<{ url: string; version: string | null }> = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = String(input);
+    const version = new Headers((init.headers as HeadersInit) || undefined).get(
+      "x-freebuff-client-version"
+    );
+    seen.push({ url, version });
+    // What Freebuff answers a client that does not say it is current.
+    if (!version) {
+      return new Response(JSON.stringify({ error: "This version of Freebuff is out of date." }), {
+        status: 410,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (url.endsWith("/freebuff/session")) return Response.json({ instanceId: "inst-1" });
+    if (url.endsWith("/agent-runs")) return Response.json({ runId: "run-1" });
+    return Response.json({ choices: [] });
+  }) as typeof fetch;
+  try {
+    delete process.env.OMNIROUTE_FREEBUFF_CLIENT_VERSION;
+    const executor = new FreebuffExecutor();
+    const result = await executor.execute({
+      model: "freebuff/deepseek/deepseek-v4-flash",
+      body: { messages: [{ role: "user", content: "hi" }] },
+      stream: false,
+      credentials: { apiKey: "fb-token" },
+    } as never);
+    assert.equal(result.response.status, 200);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(seen.length >= 3, JSON.stringify(seen));
+    for (const call of seen) assert.equal(call.version, DEFAULT_FREEBUFF_CLIENT_VERSION, call.url);
+
+    // An operator can follow Freebuff's next minimum without a rebuild; junk is ignored.
+    process.env.OMNIROUTE_FREEBUFF_CLIENT_VERSION = "0.3.1";
+    assert.equal(freebuffClientVersion(), "0.3.1");
+    process.env.OMNIROUTE_FREEBUFF_CLIENT_VERSION = "latest; rm -rf";
+    assert.equal(freebuffClientVersion(), DEFAULT_FREEBUFF_CLIENT_VERSION);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previous === undefined) delete process.env.OMNIROUTE_FREEBUFF_CLIENT_VERSION;
+    else process.env.OMNIROUTE_FREEBUFF_CLIENT_VERSION = previous;
+  }
+});
+
 test("freebuffProvider: registry entry has valid structure and catalog", () => {
   assert.equal(freebuffProvider.id, "freebuff");
   assert.equal(freebuffProvider.format, "openai");
@@ -118,4 +169,24 @@ test("validateFreebuffProvider: returns invalid when apiKey is empty", async () 
   const res = await validateFreebuffProvider({ apiKey: "" });
   assert.equal(res.valid, false);
   assert.match(res.error || "", /Freebuff Auth Token required/i);
+});
+
+test("validateFreebuffProvider: the connection test sends the CLI client version", async () => {
+  const originalFetch = globalThis.fetch;
+  let version: string | null = null;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init: RequestInit = {}) => {
+    version = new Headers((init.headers as HeadersInit) || undefined).get(
+      "x-freebuff-client-version"
+    );
+    return version
+      ? Response.json({ instanceId: "inst-1" })
+      : new Response("out of date", { status: 410 });
+  }) as typeof fetch;
+  try {
+    const res = await validateFreebuffProvider({ apiKey: "fb-token" });
+    assert.equal(version, freebuffClientVersion());
+    assert.equal(res.valid, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
