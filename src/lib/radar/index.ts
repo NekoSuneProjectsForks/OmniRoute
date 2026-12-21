@@ -11,10 +11,24 @@
 
 import { FREE_MODEL_BUDGETS } from "@omniroute/open-sse/config/freeModelCatalog";
 import { RadarFeedSchema, type RadarFeed, type RadarReferral } from "./feedSchema";
+import { RadarReferralsFeedSchema, type RadarReferralsFeed } from "./referralsFeedSchema";
+import {
+  filterActiveRadarOffers,
+  RadarOffersFeedSchema,
+  type RadarOffer,
+} from "./offersFeedSchema";
+import { RadarIntelFeedSchema, type RadarIntelFeed } from "./intelFeedSchema";
 import { applyFeed, type MergedEntry, type FeedModel } from "./applyFeed";
 import { findDefaultReferral } from "./referrals";
 import { isFeatureFlagEnabled } from "@/shared/utils/featureFlags";
-import { getRadarCache } from "@/lib/db/radar";
+import {
+  getRadarCache,
+  getRadarLocalMergeState,
+  getRadarOffersCache,
+  getRadarIntelCache,
+  getRadarReferralsCache,
+  type RadarLocalMergeState,
+} from "@/lib/db/radar";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -38,6 +52,7 @@ export interface GetRadarCatalogDeps {
   baseline?: MergedEntry[];
   localOverrides?: Map<string, Partial<MergedEntry>>;
   tombstones?: Set<string>;
+  getLocalState?: () => RadarLocalMergeState;
 }
 
 // ---------------------------------------------------------------------------
@@ -48,9 +63,7 @@ export interface GetRadarCatalogDeps {
  * Convert the static `FreeModelBudget[]` into `MergedEntry[]` so the
  * merge function has a uniform input shape.
  */
-export function baselineToMergedEntries(
-  budgets: typeof FREE_MODEL_BUDGETS,
-): MergedEntry[] {
+export function baselineToMergedEntries(budgets: typeof FREE_MODEL_BUDGETS): MergedEntry[] {
   return budgets.map((b) => ({
     provider: b.provider,
     modelId: b.modelId,
@@ -85,8 +98,9 @@ export function getRadarCatalog(deps: GetRadarCatalogDeps = {}): RadarCatalogRes
     getFlag = isFeatureFlagEnabled,
     getCache: getCacheFn = getRadarCache,
     baseline: baselineInput,
-    localOverrides = new Map(),
-    tombstones = new Set(),
+    localOverrides,
+    tombstones,
+    getLocalState: getLocalStateFn = getRadarLocalMergeState,
   } = deps;
 
   // Resolve baseline
@@ -113,12 +127,15 @@ export function getRadarCatalog(deps: GetRadarCatalogDeps = {}): RadarCatalogRes
     return { entries: baseline, meta: null };
   }
 
+  const persistedState =
+    localOverrides === undefined || tombstones === undefined ? getLocalStateFn() : null;
+
   // Apply overlay
   const entries = applyFeed({
     baseline,
     feed: feed.models as FeedModel[],
-    localOverrides,
-    tombstones,
+    localOverrides: localOverrides ?? persistedState?.localOverrides ?? new Map(),
+    tombstones: tombstones ?? persistedState?.tombstones ?? new Set(),
   });
 
   return {
@@ -142,23 +159,30 @@ export interface RadarReferralsResult {
 
 const EMPTY_REFERRALS: RadarReferralsResult = { fixed: [], campaigns: [] };
 
-/** Injectable deps for testing — mirrors GetRadarCatalogDeps. */
+/**
+ * Injectable deps for testing. `getCache` now reads the STANDALONE referrals
+ * feed cache (`radar_referrals_cache`, populated by
+ * `syncRadarReferrals()`/`GET /v1/referrals/latest`) — no longer the
+ * catalog's `radar_feed_cache`. This is what removes the up-to-30-day
+ * community-tier delay referral links used to inherit from the catalog
+ * feed: referrals now sync on their own, much shorter cadence
+ * (`REFERRALS_STALE_MS`, see `referralsSync.ts`).
+ */
 export interface GetRadarReferralsDeps {
   getFlag?: (key: string) => boolean;
-  getCache?: () => { version: string; tier: string; payload: string; fetchedAt: string } | null;
+  getCache?: () => { generatedAt: string; tier: string; payload: string; fetchedAt: string } | null;
 }
 
 /**
- * Return the referral links section of the cached Radar feed.
+ * Return the referral links section of the cached Radar REFERRALS feed
+ * (`GET /v1/referrals/latest` — see `referralsSync.ts`).
  *
  * Never throws — returns `{fixed:[],campaigns:[]}` when: the flag is off,
- * there is no cache yet, the cached payload fails defensive re-validation,
- * or the cached feed predates the `referrals` section (old-feed compat —
- * the schema's `.default()` already covers this, this is a second line of
- * defense for a payload that fails to parse at all).
+ * there is no cache yet, or the cached payload fails defensive
+ * re-validation (corrupt/garbage payload).
  */
 export function getRadarReferrals(deps: GetRadarReferralsDeps = {}): RadarReferralsResult {
-  const { getFlag = isFeatureFlagEnabled, getCache: getCacheFn = getRadarCache } = deps;
+  const { getFlag = isFeatureFlagEnabled, getCache: getCacheFn = getRadarReferralsCache } = deps;
 
   if (!getFlag("RADAR_ENABLED")) {
     return EMPTY_REFERRALS;
@@ -169,10 +193,10 @@ export function getRadarReferrals(deps: GetRadarReferralsDeps = {}): RadarReferr
     return EMPTY_REFERRALS;
   }
 
-  let feed: RadarFeed;
+  let feed: RadarReferralsFeed;
   try {
     const parsed = JSON.parse(cache.payload);
-    feed = RadarFeedSchema.parse(parsed);
+    feed = RadarReferralsFeedSchema.parse(parsed);
   } catch {
     return EMPTY_REFERRALS;
   }
@@ -187,13 +211,103 @@ export function getRadarReferrals(deps: GetRadarReferralsDeps = {}): RadarReferr
  */
 export function getDefaultReferralFor(
   provider: string,
-  deps: GetRadarReferralsDeps = {},
+  deps: GetRadarReferralsDeps = {}
 ): RadarReferral | null {
   const { fixed } = getRadarReferrals(deps);
   return findDefaultReferral(fixed, provider);
+}
+
+// ---------------------------------------------------------------------------
+// getRadarOffers
+// ---------------------------------------------------------------------------
+
+export interface RadarOffersResult {
+  offers: RadarOffer[];
+  meta: { version: string; tier: "live"; fetchedAt: string } | null;
+}
+
+export interface GetRadarOffersDeps {
+  getFlag?: (key: string) => boolean;
+  getCache?: () => {
+    version: string;
+    tier: string;
+    payload: string;
+    fetchedAt: string;
+  } | null;
+  now?: () => Date;
+}
+
+const EMPTY_OFFERS: RadarOffersResult = { offers: [], meta: null };
+
+/** Return only revalidated, unexpired offers from the local live cache. */
+export function getRadarOffers(deps: GetRadarOffersDeps = {}): RadarOffersResult {
+  const {
+    getFlag = isFeatureFlagEnabled,
+    getCache: getCacheFn = getRadarOffersCache,
+    now = () => new Date(),
+  } = deps;
+  if (!getFlag("RADAR_ENABLED")) return EMPTY_OFFERS;
+
+  const cache = getCacheFn();
+  if (!cache || cache.tier !== "live") return EMPTY_OFFERS;
+
+  try {
+    const feed = RadarOffersFeedSchema.parse(JSON.parse(cache.payload));
+    if (feed.version !== cache.version || feed.tier !== "live") return EMPTY_OFFERS;
+    return {
+      offers: filterActiveRadarOffers(feed.offers, now()),
+      meta: { version: cache.version, tier: "live", fetchedAt: cache.fetchedAt },
+    };
+  } catch {
+    return EMPTY_OFFERS;
+  }
+}
+
+export interface RadarIntelResult {
+  intel: RadarIntelFeed | null;
+  meta: {
+    version: string;
+    tier: "live";
+    fetchedAt: string;
+    supporterVerified: true;
+  } | null;
+}
+
+export interface GetRadarIntelDeps {
+  getFlag?: (key: string) => boolean;
+  getCache?: typeof getRadarIntelCache;
+}
+
+const EMPTY_INTEL: RadarIntelResult = { intel: null, meta: null };
+
+/** Return only a defensively revalidated live Intel cache. */
+export function getRadarIntel(deps: GetRadarIntelDeps = {}): RadarIntelResult {
+  const { getFlag = isFeatureFlagEnabled, getCache: getCacheFn = getRadarIntelCache } = deps;
+  if (!getFlag("RADAR_ENABLED")) return EMPTY_INTEL;
+  const cache = getCacheFn();
+  if (!cache || cache.tier !== "live" || !/^radar:[a-f0-9]{64}$/.test(cache.supporterIdentity)) {
+    return EMPTY_INTEL;
+  }
+  try {
+    const feed = RadarIntelFeedSchema.parse(JSON.parse(cache.payload));
+    if (feed.version !== cache.version || feed.tier !== "live") return EMPTY_INTEL;
+    return {
+      intel: feed,
+      meta: {
+        version: cache.version,
+        tier: "live",
+        fetchedAt: cache.fetchedAt,
+        supporterVerified: true,
+      },
+    };
+  } catch {
+    return EMPTY_INTEL;
+  }
 }
 
 // Re-export merge types for convenience
 export { applyFeed, type MergedEntry, type FeedModel } from "./applyFeed";
 export { findDefaultReferral } from "./referrals";
 export type { RadarReferral } from "./feedSchema";
+export type { RadarOffer, RadarOfferBenefit, RadarOfferLocalizedText } from "./offersFeedSchema";
+export type { RadarIntelFeed, RadarIntelRanking, RadarIntelCatalog } from "./intelFeedSchema";
