@@ -14,8 +14,10 @@
  *        → { fileId, upload_url }, then PUT the bytes to upload_url
  *
  * A finished run's output carries its files as objects with `contentUrl` and `mimeType`
- * (public links that redirect to a signed download). Output shapes differ per tool, so the
- * files are collected from wherever they appear in the output.
+ * (public links that redirect to a signed download), or, for create_song, as bare URL
+ * strings (`audioFile`, `audioFileFinal`). Output shapes differ per tool, so the files are
+ * collected from wherever they appear in the output. A run reports progress in `status`,
+ * or in `state` for create_song.
  */
 
 import { z } from "zod";
@@ -46,7 +48,8 @@ export interface ConstantsRun {
   files: ConstantsFile[];
 }
 
-export type ConstantsResult = { ok: true; runs: ConstantsRun[] } | { ok: false; status: number; error: string };
+export type ConstantsResult =
+  { ok: true; runs: ConstantsRun[] } | { ok: false; status: number; error: string };
 
 export class ConstantsRequestError extends Error {
   readonly status: number;
@@ -197,9 +200,54 @@ export async function callConstantsTool({
   return result.structuredContent ?? {};
 }
 
+const MIME_BY_EXTENSION: Record<string, string> = {
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  m4a: "audio/mp4",
+  ogg: "audio/ogg",
+  flac: "audio/flac",
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  srt: "text/srt",
+  vtt: "text/vtt",
+  pdf: "application/pdf",
+};
+
 /**
- * Every file in a run's output: objects that carry a `contentUrl` (Constants' own file
- * links), wherever the tool puts them. Depth-limited, duplicates dropped.
+ * MIME type for a file given only as a URL string (create_song's `audioFile` /
+ * `audioFileFinal`): from the URL's extension, else from the field name.
+ */
+function mimeForUrlField(key: string, url: string): string {
+  let pathname = "";
+  try {
+    pathname = new URL(url).pathname;
+  } catch {
+    return "";
+  }
+  const ext = /\.([a-z0-9]{2,5})$/i.exec(pathname)?.[1]?.toLowerCase();
+  if (ext && MIME_BY_EXTENSION[ext]) return MIME_BY_EXTENSION[ext];
+  const name = key.toLowerCase();
+  if (/audio|song|music|podcast/.test(name)) return "audio/mpeg";
+  if (/video/.test(name)) return "video/mp4";
+  if (/image|art|thumbnail/.test(name)) return "image/png";
+  return "";
+}
+
+/** A field that holds a file link as a bare string: `audioFile`, `videoUrl`, … */
+const URL_FIELD = /(file|url)(final)?$/i;
+
+/**
+ * Every file in a run's output, wherever the tool puts it: objects that carry a
+ * `contentUrl` (Constants' own file links) and string fields named like `audioFile` /
+ * `audioFileFinal` that hold an https link. create_song gives a streaming link in
+ * `audioFile` and the finished MP3 in `audioFileFinal`: when both are there only the
+ * final one counts. Depth-limited, duplicates dropped.
  */
 export function collectConstantsFiles(output: unknown): ConstantsFile[] {
   const files: ConstantsFile[] = [];
@@ -221,7 +269,22 @@ export function collectConstantsFiles(output: unknown): ConstantsFile[] {
       });
       return;
     }
-    for (const child of Object.values(record)) visit(child, depth + 1);
+    for (const [key, child] of Object.entries(record)) {
+      if (typeof child === "string") {
+        // `audioFile` next to a usable `audioFileFinal` is only the live stream of it.
+        const final = record[`${key}Final`];
+        if (typeof final === "string" && /^https:\/\//i.test(final)) continue;
+        if (key !== "contentUrl" && URL_FIELD.test(key) && /^https:\/\//i.test(child)) {
+          if (seen.has(child)) continue;
+          const mimeType = mimeForUrlField(key, child);
+          if (!mimeType) continue;
+          seen.add(child);
+          files.push({ url: child, mimeType });
+        }
+        continue;
+      }
+      visit(child, depth + 1);
+    }
   };
   visit(output, 0);
   return files;
@@ -232,8 +295,14 @@ export function filesOfType(runs: ConstantsRun[], prefix: string): ConstantsFile
   return runs.flatMap((run) => run.files.filter((file) => file.mimeType.startsWith(prefix)));
 }
 
+/** A run's status: `status`, or `state` (create_song reports `state: "running"`). */
 function statusOf(value: unknown): string {
-  return isRecord(value) && typeof value.status === "string" ? value.status.toLowerCase() : "";
+  if (!isRecord(value)) return "";
+  for (const key of ["status", "state"]) {
+    const field = value[key];
+    if (typeof field === "string" && field) return field.toLowerCase();
+  }
+  return "";
 }
 
 function failureMessage(value: unknown): string {

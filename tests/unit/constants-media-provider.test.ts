@@ -10,24 +10,22 @@ const { handleImageGeneration } = await import("../../open-sse/handlers/imageGen
 const { handleVideoGeneration } = await import("../../open-sse/handlers/videoGeneration.ts");
 const { handleMusicGeneration } = await import("../../open-sse/handlers/musicGeneration.ts");
 const { handleAudioSpeech } = await import("../../open-sse/handlers/audioSpeech.ts");
-const { getImageProvider, parseImageModel } = await import("../../open-sse/config/imageRegistry.ts");
-const { getVideoProvider, parseVideoModel } = await import("../../open-sse/config/videoRegistry.ts");
-const { getMusicProvider, parseMusicModel } = await import("../../open-sse/config/musicRegistry.ts");
-const { getSpeechProvider, parseSpeechModel } = await import(
-  "../../open-sse/config/audioRegistry.ts"
-);
-const { CONSTANTS_MCP_URL } = await import(
-  "../../open-sse/config/providers/registry/constants/mediaModels.ts"
-);
-const { collectConstantsFiles, constantsToken, runConstantsTools } = await import(
-  "../../open-sse/handlers/mediaGeneration/constants.ts"
-);
-const { constantsSongArguments } = await import(
-  "../../open-sse/handlers/mediaGeneration/constantsMusic.ts"
-);
-const { handleConstantsVideoGeneration } = await import(
-  "../../open-sse/handlers/videoGeneration/constantsHandler.ts"
-);
+const { getImageProvider, parseImageModel } =
+  await import("../../open-sse/config/imageRegistry.ts");
+const { getVideoProvider, parseVideoModel } =
+  await import("../../open-sse/config/videoRegistry.ts");
+const { getMusicProvider, parseMusicModel } =
+  await import("../../open-sse/config/musicRegistry.ts");
+const { getSpeechProvider, parseSpeechModel } =
+  await import("../../open-sse/config/audioRegistry.ts");
+const { CONSTANTS_MCP_URL } =
+  await import("../../open-sse/config/providers/registry/constants/mediaModels.ts");
+const { collectConstantsFiles, constantsToken, runConstantsTools } =
+  await import("../../open-sse/handlers/mediaGeneration/constants.ts");
+const { constantsSongArguments } =
+  await import("../../open-sse/handlers/mediaGeneration/constantsMusic.ts");
+const { handleConstantsVideoGeneration } =
+  await import("../../open-sse/handlers/videoGeneration/constantsHandler.ts");
 const { OAUTH_PROVIDERS } = await import("../../src/shared/constants/providers/oauth.ts");
 const { supportsDualAuthProvider } = await import("../../src/shared/constants/providers.ts");
 const { modelPatternMatches } = await import("../../src/domain/modelPermissions.ts");
@@ -376,8 +374,19 @@ test("music: a prompt is simple mode, lyrics switch to lyrics mode", async () =>
     voice_type: "Instrumental",
   });
   assert.deepEqual(
-    constantsSongArguments({ prompt: "acoustic pop", lyrics: "[Verse] hi", title: "Hi", voice_type: "female" }),
-    { mode: "lyrics", lyrics: "[Verse] hi", style: "acoustic pop", song_title: "Hi", voice_type: "Female" }
+    constantsSongArguments({
+      prompt: "acoustic pop",
+      lyrics: "[Verse] hi",
+      title: "Hi",
+      voice_type: "female",
+    }),
+    {
+      mode: "lyrics",
+      lyrics: "[Verse] hi",
+      style: "acoustic pop",
+      song_title: "Hi",
+      voice_type: "Female",
+    }
   );
   assert.equal(constantsSongArguments({}), null);
 
@@ -390,6 +399,44 @@ test("music: a prompt is simple mode, lyrics switch to lyrics mode", async () =>
   assert.equal(result.success, true);
   assert.deepEqual(result.data.data, [{ url: `${FILES}/s1/out`, format: "mp3" }]);
   assert.equal(seen.calls[0].args.tools[0].tool_name, "create_song");
+});
+
+test("music: create_song's running `state` is waited out and its bare-URL MP3 is returned", async () => {
+  // The shape constants_check_run really returns for create_song: no `status`, a `state`,
+  // album art as a file object, and the audio as plain URL strings.
+  const song = (state: string) => ({
+    state,
+    title: "Constants",
+    clipId: "clip-1",
+    streaming: state === "running",
+    albumArt: file("art", "image/png"),
+    audioFile: "https://files.constants.io/api/proxy/music/clip-1",
+    audioFileFinal: `${FILES}/song/generated-song.mp3`,
+  });
+  // Before the fix the first `state: "running"` answer counted as finished and only the
+  // album art was found: "Constants finished without audio".
+  const seen = fakeConstants({
+    pendingChecks: 0,
+    output: () => song((seen.checks.get("run-0") ?? 0) < 3 ? "running" : "complete"),
+  });
+  const result = await handleMusicGeneration({
+    body: { model: "constants/ai-music", prompt: "synthwave", poll_interval_ms: 1 },
+    credentials: { apiKey: "wk_key" },
+    log: null,
+  });
+  assert.equal(result.success, true, JSON.stringify(result));
+  assert.equal(seen.checks.get("run-0"), 3);
+  // One track: the finished MP3, not also the live-stream link.
+  assert.deepEqual(result.data.data, [{ url: `${FILES}/song/generated-song.mp3`, format: "mp3" }]);
+
+  const { audioFileFinal: _final, ...streamOnly } = song("complete");
+  assert.deepEqual(
+    collectConstantsFiles(streamOnly).map((f) => [f.url, f.mimeType]),
+    [
+      [`${FILES}/art/out`, "image/png"],
+      ["https://files.constants.io/api/proxy/music/clip-1", "audio/mpeg"],
+    ]
+  );
 });
 
 test("speech: the podcast's input, topic and length go to create_podcast; the MP3 streams back", async () => {
