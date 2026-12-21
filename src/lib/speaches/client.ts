@@ -190,6 +190,15 @@ export async function deleteSpeachesModel(baseUrl: string, modelId: string): Pro
   throw new SpeachesError(status, `Speaches: ${await detailOf(response)}`);
 }
 
+/**
+ * Whisper translates to English only with a multilingual model: `.en` models know one
+ * language, distil models were trained to transcribe, and large-v3-turbo was trained
+ * without translation data.
+ */
+export function speachesModelTranslates(modelId: string): boolean {
+  return /whisper/i.test(modelId) && !/\.en$|distil|turbo/i.test(modelId);
+}
+
 /** Mirrors the installed models into the `speaches` custom models. */
 export async function syncSpeachesCustomModels(installed: SpeachesModel[]): Promise<void> {
   await replaceCustomModels(
@@ -197,12 +206,16 @@ export async function syncSpeachesCustomModels(installed: SpeachesModel[]): Prom
     installed.map((model) => {
       const speech = model.task === "text-to-speech";
       const endpoint = speech ? "audio-speech" : "audio-transcriptions";
+      const endpoints =
+        !speech && speachesModelTranslates(model.id)
+          ? [endpoint, "audio-translations"]
+          : [endpoint];
       return {
         id: model.id,
         name: model.id.split("/")[1] ?? model.id,
         source: "speaches",
         apiFormat: endpoint,
-        supportedEndpoints: [endpoint],
+        supportedEndpoints: endpoints,
       };
     }),
     { allowEmpty: true }

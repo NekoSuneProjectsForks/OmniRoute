@@ -493,6 +493,22 @@ export const AUDIO_TRANSLATION_PROVIDERS: Record<string, AudioProvider> = {
     authHeader: "bearer",
     models: [{ id: "whisper-large-v3", name: "Whisper Large v3" }],
   },
+
+  // Speaches translates speech in any language to English text. Only multilingual
+  // Whisper models translate: the `.en` and distil models cannot, and large-v3-turbo
+  // was trained without translation data.
+  speaches: {
+    id: "speaches",
+    baseUrl: "http://localhost:8000/v1/audio/translations",
+    connectionBaseUrlPath: "/v1/audio/translations",
+    authType: "none",
+    authHeader: "none",
+    models: [
+      { id: "Systran/faster-whisper-small", name: "Whisper Small (Speaches)" },
+      { id: "Systran/faster-whisper-medium", name: "Whisper Medium (Speaches)" },
+      { id: "Systran/faster-whisper-large-v3", name: "Whisper Large v3 (Speaches)" },
+    ],
+  },
 };
 
 export const AUDIO_SPEECH_PROVIDERS: Record<string, AudioProvider> = {

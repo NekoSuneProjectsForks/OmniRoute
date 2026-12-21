@@ -15,6 +15,7 @@ import { audioErrorResponse } from "../utils/audioResponse.ts";
 import {
   getTranslationProvider,
   parseTranslationModel,
+  withConnectionBaseUrl,
   type AudioProvider,
 } from "../config/audioRegistry.ts";
 import { buildAuthHeaders } from "../config/registryUtils.ts";
@@ -65,11 +66,12 @@ export async function handleAudioTranslation({
     providerConfig = parsed.provider ? getTranslationProvider(parsed.provider) : null;
     modelId = parsed.model;
   }
+  if (providerConfig) providerConfig = withConnectionBaseUrl(providerConfig, credentials);
 
   if (!providerConfig) {
     return errorResponse(
       400,
-      `No translation provider found for model "${model}". Available: openai, groq`
+      `No translation provider found for model "${model}". Available: openai, groq, speaches`
     );
   }
 

@@ -23,9 +23,11 @@ const registry = await import("../../open-sse/config/audioRegistry.ts");
 const { handleAudioSpeech } = await import("../../open-sse/handlers/audioSpeech.ts");
 const { handleAudioTranscription } = await import("../../open-sse/handlers/audioTranscription.ts");
 const speechRoute = await import("../../src/app/api/v1/audio/speech/route.ts");
+const translationRoute = await import("../../src/app/api/v1/audio/translations/route.ts");
 const modelsRoute = await import("../../src/app/api/speaches/models/route.ts");
 const { LOCAL_PROVIDERS } = await import("../../src/shared/constants/providers/local.ts");
-const { speachesModelIdSchema } = await import("../../src/lib/speaches/client.ts");
+const { speachesModelIdSchema, speachesModelTranslates } =
+  await import("../../src/lib/speaches/client.ts");
 
 const originalFetch = globalThis.fetch;
 
@@ -166,6 +168,37 @@ test("route: /v1/audio/speech sends a Speaches model to the address on its conne
   );
   assert.equal(response.status, 200, await response.clone().text());
   assert.ok(urls.includes(`${SERVER}/v1/audio/speech`), JSON.stringify(urls));
+});
+
+test("route: /v1/audio/translations sends a Speaches model to the address on its connection", async () => {
+  await seedConnection();
+  const urls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    urls.push(urlOf(input));
+    return Response.json({ text: "hello there" });
+  }) as typeof fetch;
+
+  const formData = new FormData();
+  formData.append("model", `speaches/${WHISPER}`);
+  formData.append(
+    "file",
+    new File([new Uint8Array([1, 2, 3, 4])], "clip.wav", { type: "audio/wav" })
+  );
+  const response = await translationRoute.POST(
+    new Request("http://localhost/api/v1/audio/translations", { method: "POST", body: formData })
+  );
+  assert.equal(response.status, 200, await response.clone().text());
+  assert.deepEqual(urls, [`${SERVER}/v1/audio/translations`]);
+});
+
+test("only multilingual Whisper models are offered for translation", () => {
+  assert.equal(speachesModelTranslates("Systran/faster-whisper-small"), true);
+  assert.equal(speachesModelTranslates("Systran/faster-whisper-medium"), true);
+  assert.equal(speachesModelTranslates("Systran/faster-whisper-base.en"), false);
+  assert.equal(speachesModelTranslates("Systran/faster-distil-whisper-small.en"), false);
+  assert.equal(speachesModelTranslates("deepdml/faster-whisper-large-v3-turbo-ct2"), false);
+  assert.equal(speachesModelTranslates("speaches-ai/Kokoro-82M-v1.0-ONNX"), false);
+  assert.ok(registry.getTranslationProvider("speaches")?.connectionBaseUrlPath);
 });
 
 /** A fake Speaches model API: `installed` is mutable state. */

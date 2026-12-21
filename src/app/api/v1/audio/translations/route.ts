@@ -10,6 +10,7 @@ import {
   getTranslationProvider,
 } from "@omniroute/open-sse/config/audioRegistry.ts";
 import { resolveDynamicAudioProviders } from "@/app/api/v1/_shared/audioProviderNodes";
+import { resolveLocalOverrideCredentials } from "@/app/api/v1/_shared/videoModelResolution";
 import { errorResponse } from "@omniroute/open-sse/utils/error.ts";
 import { HTTP_STATUS } from "@omniroute/open-sse/config/constants.ts";
 import { enforceApiKeyPolicy } from "@/shared/utils/apiKeyPolicy";
@@ -81,11 +82,23 @@ type TranslationCredentials = Awaited<
  */
 async function resolveTranslationCredentials(
   provider: string,
-  providerConfig: { authType?: string; credentialProviderId?: string } | null,
+  providerConfig: {
+    authType?: string;
+    credentialProviderId?: string;
+    connectionBaseUrlPath?: string;
+  } | null,
   allowedConnections: string[] | null
 ): Promise<{ credentials: TranslationCredentials } | { response: Response }> {
   if (!providerConfig) return { credentials: null };
   const credentialKey = providerConfig.credentialProviderId || provider;
+  if (providerConfig.authType === "none" && providerConfig.connectionBaseUrlPath) {
+    // A self-hosted server (Speaches): the in-scope connection, if any, names the
+    // address to call; without one the registry default (localhost) is used.
+    const local = await resolveLocalOverrideCredentials(credentialKey, allowedConnections, "stt");
+    return local.rejection
+      ? { response: local.rejection }
+      : { credentials: local.credentials as TranslationCredentials };
+  }
   if (providerConfig.authType === "none") {
     // A keyless provider (local default or a keyless remote) is reachable by a
     // connection-scoped key only when its allowlist admits keyless providers or
