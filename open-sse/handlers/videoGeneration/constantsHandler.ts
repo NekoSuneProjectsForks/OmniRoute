@@ -211,7 +211,14 @@ async function runVideoJob({
       log,
       signal,
     });
-    if (result.ok === false) return { success: false, status: result.status, error: result.error };
+    if (result.ok === false) {
+      return {
+        success: false,
+        status: result.status,
+        error: result.error,
+        ...(result.creditsResetAt ? { creditsResetAt: result.creditsResetAt } : {}),
+      };
+    }
     const videos = filesOfType(result.runs, "video/");
     if (videos.length === 0) {
       return { success: false, status: 502, error: "Constants finished without a video" };

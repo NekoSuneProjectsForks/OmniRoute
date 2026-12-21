@@ -39,6 +39,10 @@ import {
   resolveLocalOverrideCredentials,
   resolveVideoModelTarget,
 } from "@/app/api/v1/_shared/videoModelResolution";
+import {
+  MAX_CONSTANTS_CREDIT_ATTEMPTS,
+  parkConstantsAccountIfOutOfCredits,
+} from "@/app/api/v1/_shared/constantsCredits";
 
 export const dynamic = "force-dynamic";
 
@@ -153,84 +157,97 @@ async function postHandler(request, context) {
   // Check provider config for auth bypass
   const providerConfig = getVideoProvider(provider);
 
-  // Get credentials — skip for local providers (authType: "none").
-  // Google Flow has no standalone connection: it reuses the Antigravity Google
-  // OAuth credential (resolveVideoCredentialProvider maps googleflow → antigravity).
-  let credentials = null;
-  if (providerConfig && providerConfig.authType !== "none") {
-    credentials = await getProviderCredentialsWithQuotaPreflight(
-      resolveVideoCredentialProvider(provider),
-      null,
-      allowedConnections,
-      null,
-      { serviceKind: "video" }
-    );
-    if (!credentials) {
-      return errorResponse(
-        HTTP_STATUS.BAD_REQUEST,
-        `No credentials for video provider: ${provider}`
+  // A Constants account out of credits is parked until they refill and the request moves
+  // on to the next account (the loop repeats only then); once none is left, the last
+  // refusal is the answer.
+  let excluded: string | null = null;
+  let lastRefusal: Response | null = null;
+  for (let attempt = 0; attempt < MAX_CONSTANTS_CREDIT_ATTEMPTS; attempt += 1) {
+    // Get credentials — skip for local providers (authType: "none").
+    // Google Flow has no standalone connection: it reuses the Antigravity Google
+    // OAuth credential (resolveVideoCredentialProvider maps googleflow → antigravity).
+    let credentials = null;
+    if (providerConfig && providerConfig.authType !== "none") {
+      credentials = await getProviderCredentialsWithQuotaPreflight(
+        resolveVideoCredentialProvider(provider),
+        excluded,
+        allowedConnections,
+        null,
+        { serviceKind: "video" }
       );
+      if (!credentials) {
+        return (
+          lastRefusal ??
+          errorResponse(HTTP_STATUS.BAD_REQUEST, `No credentials for video provider: ${provider}`)
+        );
+      }
+      if (isKeyScopeBlockedCredentials(credentials)) {
+        return keyScopeBlockedResponse(provider, credentials);
+      }
+      if (isAllRateLimitedCredentials(credentials)) {
+        return lastRefusal ?? rateLimitedProviderResponse(provider, credentials);
+      }
+    } else if (isCustomModel) {
+      credentials = await getProviderCredentialsWithQuotaPreflight(
+        provider,
+        null,
+        allowedConnections,
+        requestedModel,
+        { serviceKind: "video" }
+      );
+      if (!credentials) {
+        return errorResponse(
+          HTTP_STATUS.BAD_REQUEST,
+          `No credentials for custom video provider: ${provider}`
+        );
+      }
+      if (isKeyScopeBlockedCredentials(credentials)) {
+        return keyScopeBlockedResponse(provider, credentials);
+      }
+      if (isAllRateLimitedCredentials(credentials)) {
+        return rateLimitedProviderResponse(provider, credentials);
+      }
+    } else if (providerConfig?.authType === "none") {
+      const local = await resolveLocalOverrideCredentials(provider, allowedConnections, "video");
+      if (local.rejection) return local.rejection;
+      credentials = local.credentials;
     }
-    if (isKeyScopeBlockedCredentials(credentials)) {
-      return keyScopeBlockedResponse(provider, credentials);
+
+    const result: MediaGenerationResultLike = await withApiKeyContext(() =>
+      runVideoRequestWithAccounting({
+        prepareFalInput: getFalCompatibilityPreparer(),
+        body,
+        credentials,
+        log,
+        // #16372 — auth-gated job results are stored under this caller's owner and served
+        // from the caller-facing origin (configured public URL / trusted proxy / Host).
+        mediaSink,
+        ...(isCustomModel && { resolvedProvider: provider }),
+        signal: request.signal,
+      })
+    );
+
+    if (isMediaGenerationFailure(result)) {
+      const response = failedMediaGenerationResponse(result, "Video generation provider error");
+      const parked = await parkConstantsAccountIfOutOfCredits(provider, credentials, result);
+      if (!parked) return response;
+      lastRefusal = response;
+      excluded = parked;
+      continue;
     }
-    if (isAllRateLimitedCredentials(credentials)) {
-      return rateLimitedProviderResponse(provider, credentials);
-    }
-  } else if (isCustomModel) {
-    credentials = await getProviderCredentialsWithQuotaPreflight(
+
+    await clearRecoveredProviderState(credentials);
+    return successfulMediaGenerationResponse({
+      result: { data: result.data },
+      billingMode: "video",
       provider,
-      null,
-      allowedConnections,
-      requestedModel,
-      { serviceKind: "video" }
-    );
-    if (!credentials) {
-      return errorResponse(
-        HTTP_STATUS.BAD_REQUEST,
-        `No credentials for custom video provider: ${provider}`
-      );
-    }
-    if (isKeyScopeBlockedCredentials(credentials)) {
-      return keyScopeBlockedResponse(provider, credentials);
-    }
-    if (isAllRateLimitedCredentials(credentials)) {
-      return rateLimitedProviderResponse(provider, credentials);
-    }
-  } else if (providerConfig?.authType === "none") {
-    const local = await resolveLocalOverrideCredentials(provider, allowedConnections, "video");
-    if (local.rejection) return local.rejection;
-    credentials = local.credentials;
+      model: body.model,
+      startTime,
+      duration: body.duration,
+      apiKeyId: policy.apiKeyInfo?.id,
+    });
   }
-
-  const result: MediaGenerationResultLike = await withApiKeyContext(() =>
-    runVideoRequestWithAccounting({
-      prepareFalInput: getFalCompatibilityPreparer(),
-      body,
-      credentials,
-      log,
-      // #16372 — auth-gated job results are stored under this caller's owner and served
-      // from the caller-facing origin (configured public URL / trusted proxy / Host).
-      mediaSink,
-      ...(isCustomModel && { resolvedProvider: provider }),
-      signal: request.signal,
-    })
-  );
-
-  if (isMediaGenerationFailure(result)) {
-    return failedMediaGenerationResponse(result, "Video generation provider error");
-  }
-
-  await clearRecoveredProviderState(credentials);
-  return successfulMediaGenerationResponse({
-    result: { data: result.data },
-    billingMode: "video",
-    provider,
-    model: body.model,
-    startTime,
-    duration: body.duration,
-    apiKeyId: policy.apiKeyInfo?.id,
-  });
+  return lastRefusal ?? errorResponse(HTTP_STATUS.BAD_GATEWAY, "Video generation failed");
 }
 
 export const POST = withInjectionGuard(postHandler);

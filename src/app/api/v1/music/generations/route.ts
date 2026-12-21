@@ -29,6 +29,10 @@ import { runModelEndpointCombo } from "@/lib/combos/modelEndpointCombo";
 import { toCallLogApiKeyContext, trackMediaWrites } from "@/lib/usage/callLogApiKeyContext";
 import { recordSpecialtyCallLog } from "@/lib/usage/specialtyRequestAccounting";
 import type { ApiKeyPolicyResult } from "@/shared/utils/apiKeyPolicy";
+import {
+  MAX_CONSTANTS_CREDIT_ATTEMPTS,
+  parkConstantsAccountIfOutOfCredits,
+} from "@/app/api/v1/_shared/constantsCredits";
 
 export const dynamic = "force-dynamic";
 
@@ -73,28 +77,57 @@ async function dispatchMusicModel(
   }
 
   const providerConfig = getMusicProvider(provider);
-  let credentials = null;
-  if (providerConfig && providerConfig.authType !== "none") {
-    credentials = await getProviderCredentialsWithQuotaPreflight(
+  if (!providerConfig || providerConfig.authType === "none") {
+    let credentials: MusicCredentials = null;
+    if (providerConfig) {
+      const local = await resolveLocalOverrideCredentials(provider, allowedConnections);
+      if (local.rejection) return local.rejection;
+      credentials = local.credentials;
+    }
+    const outcome = await generateMusicForConnection(
+      request,
+      body,
       provider,
-      null,
+      credentials,
+      apiKeyInfo,
+      startTime
+    );
+    return outcome.response;
+  }
+
+  // A Constants account out of credits is parked until they refill and the request moves
+  // on to the next account; once none is left, the last refusal is the answer.
+  let excluded: string | null = null;
+  let lastRefusal: Response | null = null;
+  for (let attempt = 0; attempt < MAX_CONSTANTS_CREDIT_ATTEMPTS; attempt += 1) {
+    const credentials = await getProviderCredentialsWithQuotaPreflight(
+      provider,
+      excluded,
       allowedConnections
     );
     if (!credentials) {
-      return errorResponse(
-        HTTP_STATUS.BAD_REQUEST,
-        `No credentials for music provider: ${provider}`
+      return (
+        lastRefusal ??
+        errorResponse(HTTP_STATUS.BAD_REQUEST, `No credentials for music provider: ${provider}`)
       );
     }
     const unusable = unusableCredentialsResponse(provider, credentials);
-    if (unusable) return unusable;
-  } else if (providerConfig?.authType === "none") {
-    const local = await resolveLocalOverrideCredentials(provider, allowedConnections);
-    if (local.rejection) return local.rejection;
-    credentials = local.credentials;
-  }
+    if (unusable) return lastRefusal ?? unusable;
 
-  return generateMusicForConnection(request, body, provider, credentials, apiKeyInfo, startTime);
+    const outcome = await generateMusicForConnection(
+      request,
+      body,
+      provider,
+      credentials,
+      apiKeyInfo,
+      startTime
+    );
+    const parked = await parkConstantsAccountIfOutOfCredits(provider, credentials, outcome.result);
+    if (!parked) return outcome.response;
+    lastRefusal = outcome.response;
+    excluded = parked;
+  }
+  return lastRefusal ?? errorResponse(HTTP_STATUS.BAD_GATEWAY, "Music generation failed");
 }
 
 async function generateMusicForConnection(
@@ -120,13 +153,16 @@ async function generateMusicForConnection(
       })
   );
   if (!result.success) {
-    return failedMediaGenerationResponse(result, "Music generation provider error");
+    return {
+      result,
+      response: failedMediaGenerationResponse(result, "Music generation provider error"),
+    };
   }
   await clearRecoveredProviderState(credentials);
   if (!mediaWrites.callLog) {
     await recordSpecialtyCallLog({ ...identity, provider, model: body.model, endpoint, startTime });
   }
-  return successfulMediaGenerationResponse({
+  const response = successfulMediaGenerationResponse({
     result,
     billingMode: "audio",
     provider,
@@ -141,6 +177,7 @@ async function generateMusicForConnection(
       ? { ...identity, usage: (result.data as { usage?: unknown } | undefined)?.usage }
       : undefined,
   });
+  return { result, response };
 }
 
 /**

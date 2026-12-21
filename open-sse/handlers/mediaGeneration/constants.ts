@@ -48,14 +48,26 @@ export interface ConstantsRun {
   files: ConstantsFile[];
 }
 
+/**
+ * A failed call. `creditsResetAt` (ISO time) is set when the workspace ran short of
+ * credits: when Constants refills them, the account can be used again.
+ */
+export interface ConstantsFailure {
+  status: number;
+  error: string;
+  creditsResetAt?: string;
+}
+
 export type ConstantsResult =
-  { ok: true; runs: ConstantsRun[] } | { ok: false; status: number; error: string };
+  { ok: true; runs: ConstantsRun[] } | ({ ok: false } & ConstantsFailure);
 
 export class ConstantsRequestError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly creditsResetAt?: string;
+  constructor(status: number, message: string, creditsResetAt?: string) {
     super(message);
     this.status = status;
+    if (creditsResetAt) this.creditsResetAt = creditsResetAt;
   }
 }
 
@@ -318,7 +330,8 @@ function failureMessage(value: unknown): string {
 /**
  * A workspace without enough credits gets no run: the batch item is `status: "success"`
  * with `data: { kind: "upgrade_plan", message, balance, required, upgrade_url }`. That
- * is a 402, not an empty result. The checkout link carries a token and is not passed on.
+ * is a 402, not an empty result; `reset_at` (when the credits refill) rides along. The
+ * checkout link carries a token and is not passed on.
  */
 function throwIfOutOfCredits(label: string, data: Record<string, unknown>): void {
   if (data.kind !== "upgrade_plan") return;
@@ -326,7 +339,12 @@ function throwIfOutOfCredits(label: string, data: Record<string, unknown>): void
     typeof data.message === "string" && data.message
       ? data.message
       : "this workspace does not have enough credits";
-  throw new ConstantsRequestError(402, sanitizeErrorMessage(`Constants ${label}: ${message}`));
+  const resetMs = typeof data.reset_at === "string" ? Date.parse(data.reset_at) : NaN;
+  throw new ConstantsRequestError(
+    402,
+    sanitizeErrorMessage(`Constants ${label}: ${message}`),
+    Number.isFinite(resetMs) ? new Date(resetMs).toISOString() : undefined
+  );
 }
 
 /** The top-level `…Final` file links of a run's output (create_song's `audioFileFinal`). */
@@ -537,9 +555,13 @@ export async function toConstantsFileInput({
 }
 
 /** Turns a thrown upload / network error into the handlers' failure shape. */
-export function constantsFailure(err: unknown): { status: number; error: string } {
+export function constantsFailure(err: unknown): ConstantsFailure {
   if (err instanceof ConstantsRequestError) {
-    return { status: err.status, error: sanitizeErrorMessage(err.message) };
+    return {
+      status: err.status,
+      error: sanitizeErrorMessage(err.message),
+      ...(err.creditsResetAt ? { creditsResetAt: err.creditsResetAt } : {}),
+    };
   }
   if (err instanceof Error && err.name === "AbortError") {
     return { status: 499, error: "Request aborted" };

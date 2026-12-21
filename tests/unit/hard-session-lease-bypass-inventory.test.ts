@@ -67,6 +67,10 @@ const EXPECTED: Record<InventoryKind, Record<string, number>> = {
     "src/app/api/search/providers/route.ts": 3,
     "src/app/api/v1/_shared/elevenLabsProxy.ts": 1,
     "src/app/api/v1/_shared/fishAudioProxy.ts": 1,
+    // Constants People Search (/v1/people/*): a scoped quota-preflight lookup inside the
+    // key's connection scope, retried on the next `cps_` account after a 401/402/429; it
+    // proxies the People Search REST API, never chat (class B).
+    "src/app/api/v1/_shared/peopleSearchRoute.ts": 1,
     // #13987: System One decisions (/v1/systemone), same
     // scoped quota-preflight credential lookup as /v1/classify (class B).
     "src/app/api/v1/_shared/systemOneRoute.ts": 1,

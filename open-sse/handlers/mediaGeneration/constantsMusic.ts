@@ -87,9 +87,14 @@ export async function handleConstantsMusicGeneration({
       duration: Date.now() - startTime,
       ...extra,
     }).catch(() => {});
-  const fail = (status: number, error: string) => {
+  const fail = (status: number, error: string, creditsResetAt?: string) => {
     logCall(status, { error });
-    return { success: false as const, status, error };
+    return {
+      success: false as const,
+      status,
+      error,
+      ...(creditsResetAt ? { creditsResetAt } : {}),
+    };
   };
 
   const binding = CONSTANTS_MUSIC_TOOLS[model];
@@ -111,7 +116,7 @@ export async function handleConstantsMusicGeneration({
   });
   if (result.ok === false) {
     log?.error?.("MUSIC", `${provider} constants error: ${result.error}`);
-    return fail(result.status, result.error);
+    return fail(result.status, result.error, result.creditsResetAt);
   }
   const tracks = filesOfType(result.runs, "audio/").map((file) => ({
     url: file.url,
